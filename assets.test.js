@@ -37,6 +37,15 @@ describe('copyBehaviourAssets', () => {
     expect(alone.files[0].text).toContain('  m_StateMachineBehaviours: []\n  m_Motion');
   });
 
+  test('says nothing about leftovers that nothing in the file leads to', async () => {
+    const main = '--- !u!91 &9100000\nAnimatorController:\n  m_Name: A\n  m_AnimatorLayers:\n  - m_StateMachine: {fileID: 5}\n--- !u!1107 &5\nAnimatorStateMachine:\n  m_Name: Base\n';
+    const left = `--- !u!1102 &6\nAnimatorState:\n  m_Motion: {fileID: 7400000, guid: ${'c'.repeat(32)}, type: 2}\n--- !u!114 &7\nMonoBehaviour:\n  m_Script: {fileID: 292304312, guid: ${'d'.repeat(32)}, type: 3}\n`;
+    const copy = (text) => copyBehaviourAssets({ start: ['a'.repeat(32)], rename: (guid) => guid, open: async (guid) => (guid === 'a'.repeat(32) ? { name: 'A', extension: 'controller', text: `%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n${text}` } : null) });
+    expect((await copy(main + left)).lost).toEqual([]);
+    const inUse = main.replace('  m_Name: Base\n', '  m_ChildStates:\n  - m_State: {fileID: 6}\n  m_StateMachineBehaviours:\n  - {fileID: 7}\n');
+    expect((await copy(inUse + left)).lost.sort()).toEqual(['animation-missing', 'animation-script']);
+  });
+
   test('does not let a state part pass as a menu file', async () => {
     const { files, lost } = await copy({ [id('a')]: { extension: 'asset', text: yaml(part('11400000', TRACKING)) } });
     expect(files).toEqual([]);
@@ -46,7 +55,7 @@ describe('copyBehaviourAssets', () => {
   test('removes events and links to files that are not there', async () => {
     const clip = '--- !u!74 &7400000\nAnimationClip:\n  m_Events:\n  - time: 0\n    functionName: Run\n    data: \n  - time: 1\n    functionName: Stop\n  m_Name: wave\n';
     const { files, lost } = await copy({
-      [id('a')]: { extension: 'controller', text: yaml(state([], `{fileID: 7400000, guid: ${id('c')}, type: 2}`), '--- !u!91 &9100000\nAnimatorController:\n' + `  m_Clip: {fileID: 7400000, guid: ${id('b')}, type: 2}\n`) },
+      [id('a')]: { extension: 'controller', text: yaml(state([], `{fileID: 7400000, guid: ${id('c')}, type: 2}`), '--- !u!91 &9100000\nAnimatorController:\n  m_State: {fileID: 5}\n' + `  m_Clip: {fileID: 7400000, guid: ${id('b')}, type: 2}\n`) },
       [id('b')]: { extension: 'anim', text: yaml(clip) },
     });
     expect(lost).toEqual(['animation-missing']);

@@ -86,10 +86,18 @@ export function readAvatarLayers(containers) {
   return { layers, menu: custom ? field('expressionsMenu') : null, parameters: custom ? field('expressionParameters') : null };
 }
 
-/** The objects of one file that may pass, or null when the text is not what Unity writes. */
+/** The ids of what the file uses. Unity leaves deleted states and parts behind in a file, with nothing that leads to them. */
+function idsInUse(parts, main) {
+  const texts = new Map(parts.map((part) => [part.slice(0, part.indexOf('\n')).match(HEADER)?.[2], part]));
+  const used = new Set(texts.has(main) ? [main] : texts.keys());
+  for (const id of used) for (const [, next] of texts.get(id).matchAll(/\{fileID: (-?\d+)\}/g)) if (texts.has(next)) used.add(next);
+  return used;
+}
+
+/** The objects of one file that may pass and the ids of those in use, or null when the text is not what Unity writes. */
 function cleanObjects(text, kind, lost) {
   const [, ...parts] = `\n${text.replaceAll('\r\n', '\n').replace(/\n$/, '')}`.split(/\n(?=---)/);
-  const kept = [], removed = new Set(), ids = new Set();
+  const kept = [], removed = new Set(), ids = new Set(), used = idsInUse(parts, kind.main);
   for (const part of parts) {
     const end = part.indexOf('\n');
     const header = part.slice(0, end).match(HEADER);
@@ -97,21 +105,21 @@ function cleanObjects(text, kind, lost) {
     const [, type, id] = header;
     ids.add(id);
     let allowed = kind.types.has(type);
-    if (!allowed) lost.add('animation-part');
+    if (!allowed && used.has(id)) lost.add('animation-part');
     if (allowed && type === '114') {
       const found = [...part.matchAll(SCRIPT)];
       allowed = found.length === 1 && Boolean(kind.scripts?.has(`${found[0][2]}:${found[0][1]}`));
-      if (!allowed && !DEAD.has(found[0]?.[2])) lost.add('animation-script');
+      if (!allowed && used.has(id) && !DEAD.has(found[0]?.[2])) lost.add('animation-script');
     }
-    if (allowed) kept.push(`${part}\n`);
+    if (allowed) kept.push({ inUse: used.has(id), text: `${part}\n` });
     else removed.add(id);
   }
   if (!removed.size) return kept;
   // An empty entry in a list of state parts is an error in Unity, so the entry goes too.
-  return kept.map((part) => part
+  return kept.map((part) => ({ ...part, text: part.text
     .replace(/^ *- \{fileID: (-?\d+)\}\n/gm, (line, id) => (removed.has(id) ? '' : line))
     .replace(/^( *m_StateMachineBehaviours:)\n(?! *- )/gm, '$1 []\n')
-    .replace(/\{fileID: (-?\d+)\}/g, (link, id) => (removed.has(id) ? NOTHING : link)));
+    .replace(/\{fileID: (-?\d+)\}/g, (link, id) => (removed.has(id) ? NOTHING : link)) }));
 }
 
 /**
@@ -126,6 +134,8 @@ function cleanObjects(text, kind, lost) {
  */
 export async function copyBehaviourAssets({ start, open, rename, keep = () => false, installed = () => false }) {
   const wanted = new Set(start), cleaned = new Map(), links = new Set(), lost = new Set();
+  // What each file really uses, and the files that are not there or cannot be read.
+  const uses = new Map(), missing = new Map();
   let size = 0;
   for (const guid of wanted) {
     if (isBuiltIn(guid)) continue;
@@ -136,23 +146,34 @@ export async function copyBehaviourAssets({ start, open, rename, keep = () => fa
     const file = await open(guid), kind = Object.hasOwn(KINDS, file?.extension ?? '') ? KINDS[file.extension] : null;
     if (!kind) {
       if (SDK_FILES.has(guid)) links.add(guid);
-      else if (!DEAD.has(guid)) lost.add('animation-missing');
+      else if (!DEAD.has(guid)) missing.set(guid, 'animation-missing');
       continue;
     }
     size += file.text.length;
     if (size > MAX_TEXT || cleaned.size >= MAX_FILES) return { files: [], links: [], sdk: [], lost: ['reader-limit'] };
     const objects = file.text.startsWith('%YAML') ? cleanObjects(file.text, kind, lost) : null;
     if (!objects?.length) {
-      lost.add('animation-unreadable');
+      missing.set(guid, 'animation-unreadable');
       continue;
     }
-    // Events call a function of a script by name. VRChat ignores them.
-    const text = objects.join('').replace(EVENTS, '  m_Events: []\n');
-    cleaned.set(guid, { ...file, main: kind.main, text });
-    for (const [, , used] of text.replace(SCRIPT, '').matchAll(LINK)) {
-      // A shader is a program and never comes along. The caller gives a material one that is installed.
-      if (file.extension !== 'mat' || keep(used)) wanted.add(used);
+    const linked = new Set();
+    uses.set(guid, linked);
+    for (const object of objects) {
+      // Events call a function of a script by name. VRChat ignores them.
+      object.text = object.text.replace(EVENTS, '  m_Events: []\n');
+      for (const [, , used] of object.text.replace(SCRIPT, '').matchAll(LINK)) {
+        // A shader is a program and never comes along. The caller gives a material one that is installed.
+        if (file.extension === 'mat' && !keep(used)) continue;
+        wanted.add(used);
+        if (object.inUse) linked.add(used);
+      }
     }
+    cleaned.set(guid, { ...file, main: kind.main, text: objects.map((object) => object.text).join('') });
+  }
+  const inUse = new Set(start);
+  for (const guid of inUse) {
+    if (missing.has(guid)) lost.add(missing.get(guid));
+    for (const next of uses.get(guid) ?? []) inUse.add(next);
   }
   // A changed copy of an SDK file is the avatar's own. Without a copy, the SDK has the original.
   const isSdk = (guid) => SDK_FILES.has(guid) && !cleaned.has(guid);
