@@ -19,6 +19,7 @@ Everything here is written from scratch, from the settings saved in an avatar, p
 | --- | --- |
 | VRChat's own menus, animation layers, PhysBones, contacts, constraints, seats | Read, or copied as they are |
 | VRCFury | Toggles, gestures, clothing links, shape links and added controllers. The rest is listed in `features.unsupported` |
+| Modular Avatar | Menus, parameters, object, shape and material changes with every combination worked out, clothing links, bone proxies, shape links, added controllers and motions, bone sizes, PhysBone blockers and parts seen in first person. The rest is listed |
 | lilToon | Material settings are read |
 | Other shaders | Matched to the closest lilToon look when there is proof in the material |
 | Dynamic Bones | Found and reported, not converted here |
@@ -45,11 +46,16 @@ const { version, controls, dynamics, features, scripts, warnings } = read({ root
 | PhysBones and linked colliders | `dynamics.bones` and `dynamics.colliders`, including local-space values, filters, curves and collider indices |
 | Expression menus and parameter assets | `controls.parameters` in source order for the accepted controls, including defaults, saved and sync flags |
 | Independent Boolean and integer FX switches | `controls.toggles` with submenu paths and on/off writes for active state, renderer visibility and blend shapes |
-| Saved prefab settings on avatars made with VRCFury | Optional `features` with `toggles`, `gestures`, `links`, `controllers` and `unsupported` |
+| Saved prefab settings on avatars made with VRCFury or Modular Avatar | Optional `features` with `toggles`, `gestures`, `links`, `controllers` and `unsupported` |
+| Modular Avatar only | Also `menu`, `parameters`, `reactions`, `follows`, `scales`, `blockers` and `headVisible` in `features` |
 | Scripts nothing here rebuilds yet | Optional `scripts`, see below |
 | Ambiguous, unsupported or missing settings | `warnings` with stable reason codes, not user data |
 
 The reader does not run an editor plug-in. A switch or gesture contains `actions` for visibility, scale, blend shapes, material slots and clips. Links describe skeleton attachments and matching blend shapes. Controllers name their menu, parameter and animation files. Resolve their `{guid, fileID}` pairs against the selected archive and check `features.unsupported` before building. An entry names the affected feature and why it could not be read. Treat names and paths as untrusted input.
+
+A reaction is a finished table: `states` has one entry for every combination of the parameters in `when`, with everything that is then different, so an importer writes one animation per state. `start` marks the state the avatar begins in, and an action with `original: true` puts back what the avatar had. `follows` are changes that go with an object no menu item switches: add them to every animation that shows or hides one of `objects`. A `swap` action changes every slot that wears the material `from`, below `target` when it has one. A controller with `motion: true` is a clip or blend tree that always plays.
+
+Clothes often have a model file of their own. Give `createReader(files, { models })` the GUIDs of all model files in the archive. Parts of those are then named `@id:<guid>/<fileID>`.
 
 ## Scripts that are not supported yet
 

@@ -1,8 +1,10 @@
 import { parse } from 'yaml';
 import { readDynamics } from './dynamics.js';
 import { readControls } from './controls.js';
-import { readFeatures } from './features.js';
+import { BONES, readFeatures } from './features.js';
+import { readModular } from './modular.js';
 import { readScripts } from './scripts.js';
+import { MODEL_ROOT } from './tree.js';
 
 export { copyBehaviourAssets, readAvatarLayers } from './assets.js';
 export { linksIn, readAddedObjects } from './additions.js';
@@ -24,8 +26,46 @@ function fields(text) {
   return Object.values(value)[0];
 }
 
-/** A text asset index shared by selections from one archive. Unreferenced clips are never parsed. names maps the GUID of a script file to its name. */
-export function createReader(files, { names: scriptNames } = {}) {
+const MAX_LIST = 1000;
+
+/** Changes one setting as a prefab does, by its path: `rows.Array.data[2].name`. False when there is no such setting. */
+function override(data, path, value, reference) {
+  const steps = path.replaceAll('.Array.data[', '[').replaceAll('[', '.[').split('.');
+  let place = data;
+  for (const [at, step] of steps.entries()) {
+    const last = at === steps.length - 1, item = step.match(/^\[(\d+)\]$/)?.[1];
+    if (step === 'Array' && steps[at + 1] === 'size' && at === steps.length - 2) {
+      const size = Number(value);
+      if (!Array.isArray(place) || !Number.isInteger(size) || size < 0 || size > MAX_LIST) return false;
+      // New rows start as a copy of the last one, as in the editor.
+      while (place.length < size) place.push(structuredClone(place.at(-1) ?? {}));
+      place.length = size;
+      return true;
+    }
+    const key = item === undefined ? step : Number(item), known = item === undefined ? !Array.isArray(place) && Object.hasOwn(place, key) : Array.isArray(place) && key < place.length;
+    // A new row that started empty gets its settings one by one.
+    const fresh = !known && item === undefined && !Array.isArray(place) && place !== data && /^\w+$/.test(key) && key !== '__proto__';
+    if (!known && !fresh) return false;
+    if (last) {
+      if (place[key] && typeof place[key] === 'object' && !('fileID' in place[key]) && !reference) return false;
+      place[key] = reference ?? value;
+      return true;
+    }
+    if (fresh) place[key] = steps[at + 1].startsWith('[') || steps[at + 1] === 'Array' ? [] : {};
+    // An empty list is saved as [] and an empty text as nothing.
+    if (place[key] === null && (steps[at + 1].startsWith('[') || steps[at + 1] === 'Array')) place[key] = [];
+    if (!place[key] || typeof place[key] !== 'object') return false;
+    place = place[key];
+  }
+}
+
+/**
+ * A text asset index shared by selections from one archive. Unreferenced clips are never parsed.
+ * names maps the GUID of a script file to its name. models are the GUIDs of the model files in the archive, so parts of clothing
+ * with a file of its own can be named, as `@id:<guid>/<fileID>`.
+ */
+export function createReader(files, { names: scriptNames, models = [] } = {}) {
+  const modelFiles = new Set(models);
   const cache = new Map();
   let remaining = 32 * 1024 * 1024, objects = 50000;
   function index(guid, warn) {
@@ -70,48 +110,55 @@ export function createReader(files, { names: scriptNames } = {}) {
     for (const [, id, internal, name] of meta.matchAll(/^(?:    (-?\d+): |      \d+: (-?\d+)\r?\n    second: )(.+)$/gm)) {
       names.set(id || internal, validName(name.trim().replace(/^(['"])(.*)\1$/, '$2')));
     }
-    const components = [], seen = new Set();
-    const visit = (guid, depth, overrides = []) => {
+    const components = [], seen = new Set(), visited = [];
+    const visit = (guid, depth, overrides = [], via) => {
       if (depth > 8 || seen.size >= 128) return warn('reader-limit');
       if (seen.has(guid)) return warn('reader-repeated-prefab');
       seen.add(guid);
       const docs = index(guid, warn);
+      visited.push({ guid, docs, via });
       const removed = new Set(), changes = new Map();
       for (const edit of overrides) {
         const id = edit?.target?.fileID;
         if (!id || edit.target.guid !== guid || docs.get(id)?.type !== 114) continue;
         if (edit.remove) { removed.add(id); continue; }
         const { propertyPath: key, value, objectReference } = edit;
-        const data = docs.get(id).data;
-        if (typeof key !== 'string' || !Object.hasOwn(data, key) || key === 'm_Script') {
+        const data = changes.get(id) ?? structuredClone(docs.get(id).data);
+        const own = typeof key === 'string' && Object.hasOwn(data, key) && data[key];
+        const link = objectReference?.fileID && (objectReference.fileID !== '0' || (own && typeof own === 'object')) ? { ...objectReference, guid: objectReference.guid || edit.owner } : null;
+        if (typeof key !== 'string' || /^m_Script\b/.test(key) || !override(data, key, value, link)) {
           warn('reader-complex-override'); removed.add(id); continue;
         }
-        const patch = changes.get(id) ?? new Map();
-        if (typeof data[key] === 'object' && objectReference?.fileID) patch.set(key, objectReference.guid ? objectReference : { ...objectReference, guid: edit.owner });
-        else patch.set(key, value);
-        changes.set(id, patch);
+        changes.set(id, data);
       }
       for (const doc of docs.values()) {
         if (doc.type === 114 && !doc.stripped && !removed.has(doc.id)) {
-          const patch = changes.get(doc.id);
-          components.push(patch ? { ...doc, data: { ...doc.data, ...Object.fromEntries(patch) } } : doc);
+          const data = changes.get(doc.id);
+          components.push(data ? { ...doc, data } : doc);
         }
         if (doc.type !== 1001) continue;
         const source = doc.data.m_SourcePrefab?.guid ?? doc.data.m_ParentPrefab?.guid;
         if (!source || source === model) continue;
-        if (!files.has(source)) { warn('reader-missing-prefab'); continue; }
+        if (!files.has(source)) { if (!modelFiles.has(source)) warn('reader-missing-prefab'); continue; }
         const mod = doc.data.m_Modification;
-        visit(source, depth + 1, [...list(mod?.m_Modifications).map(edit => ({ ...edit, owner: guid })), ...list(mod?.m_RemovedComponents).map(target => ({ target, remove: true }))]);
+        visit(source, depth + 1, [...list(mod?.m_Modifications).map(edit => ({ ...edit, owner: guid })), ...list(mod?.m_RemovedComponents).map(target => ({ target, remove: true }))], { guid, doc });
       }
     };
     visit(root, 0);
+    // The top object of clothing with a file of its own has the name the prefab gives it.
+    function topName({ guid, data: { m_CorrespondingSourceObject: from, m_PrefabInstance } }) {
+      if (!modelFiles.has(from?.guid) || from.guid === model || !MODEL_ROOT.has(from.fileID)) return '';
+      const placed = index(guid, warn).get(m_PrefabInstance?.fileID);
+      const edit = list(placed?.data.m_Modification?.m_Modifications).find(({ target: of, propertyPath }) => of?.guid === from.guid && MODEL_ROOT.has(of.fileID) && propertyPath === 'm_Name');
+      return validName(String(edit?.value ?? ''));
+    }
     function target(doc, ref, depth = 0) {
       if (!ref?.fileID || ref.fileID === '0' || depth > 12) return '';
       if (ref.guid === model && model) return names.get(ref.fileID) || `@id:${ref.fileID}`;
-      if (ref.guid && !seen.has(ref.guid)) return '';
+      if (ref.guid && !seen.has(ref.guid)) return modelFiles.has(ref.guid) ? `@id:${ref.guid}/${ref.fileID}` : '';
       const item = resolve(doc, ref);
       if (!item) return '';
-      if (item.stripped) return target(item, item.data.m_CorrespondingSourceObject, depth + 1);
+      if (item.stripped) return topName(item) || target(item, item.data.m_CorrespondingSourceObject, depth + 1);
       if (item.type === 1) return validName(item.data.m_Name);
       return target(item, item.data.m_GameObject, depth + 1);
     }
@@ -124,6 +171,7 @@ export function createReader(files, { names: scriptNames } = {}) {
       result.dynamics = readDynamics(ctx);
       result.controls = readControls(ctx);
       const features = readFeatures(ctx);
+      readModular({ ...ctx, visited, bones: BONES }, features);
       if (features && Object.values(features).some(value => Array.isArray(value) && value.length)) result.features = features;
     }
     const scripts = readScripts({ components, resolve, warn, names: scriptNames, unsupported: result.features?.unsupported });
@@ -132,4 +180,4 @@ export function createReader(files, { names: scriptNames } = {}) {
   };
 }
 
-export const readAvatar = ({ files, names, ...selection }) => createReader(files, { names })(selection);
+export const readAvatar = ({ files, names, models, ...selection }) => createReader(files, { names, models })(selection);

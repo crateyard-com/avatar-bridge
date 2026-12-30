@@ -2,6 +2,8 @@
 // Only what the avatar's own file says: which script, which settings of which type, and what they point at.
 // Texts are never copied, because people type names and paths there. Script code is never read.
 
+import { modularScript } from './modular.js';
+
 // Parts of the game's SDK, and the components that dynamics.js and additions.js read.
 const KNOWN = new Set([
   '67cc4cb7839cd3741b63733d5adf0442', 'f78c4655b33cb5741983dc02e08899cf', '4ecd63eff847044b68db9453ce219299',
@@ -74,7 +76,14 @@ export function readScripts({ components, resolve, warn, names, unsupported = []
     if (!guid || KNOWN.has(guid) || guid.startsWith('0000000000000000')) continue;
     // Settings saved by kind: { type: { class, ns, asm }, data }.
     const saved = doc.data.references, parts = (Array.isArray(saved?.RefIds) ? saved.RefIds : Object.values(saved ?? {})).filter(part => word(part?.type?.class));
-    const read = parts.some(({ type }) => type.asm === 'VRCFury');
+    const read = parts.some(({ type }) => type.asm === 'VRCFury'), modular = modularScript(guid);
+    if (modular) {
+      const script = reasons.has(modular) && entry(`ModularAvatar:${modular}`, modular, 'ModularAvatar');
+      if (!script) continue;
+      for (const code of reasons.get(modular)) script.reasons.add(code);
+      describe(script, doc, doc.data);
+      continue;
+    }
     if (!read) {
       const [assembly = '', space = '', name = ''] = String(doc.data.m_EditorClassIdentifier ?? '').split(':');
       const script = entry(`${guid}:${fileID}`, word(names?.get(guid)) || [word(space), word(name)].filter(Boolean).join('.'), word(assembly));

@@ -8,7 +8,7 @@ const HANDS = ['either', 'left', 'right', 'combo'];
 // VRChat's playable layer numbers, as the avatar descriptor saves them.
 const LAYERS = { 0: 'Base', 2: 'Additive', 3: 'Gesture', 4: 'Action', 5: 'FX', 6: 'Sitting', 7: 'TPose', 8: 'IKPose' };
 // Unity's HumanBodyBones, in order.
-const BONES = ('Hips LeftUpperLeg RightUpperLeg LeftLowerLeg RightLowerLeg LeftFoot RightFoot Spine Chest Neck Head ' +
+export const BONES = ('Hips LeftUpperLeg RightUpperLeg LeftLowerLeg RightLowerLeg LeftFoot RightFoot Spine Chest Neck Head ' +
   'LeftShoulder RightShoulder LeftUpperArm RightUpperArm LeftLowerArm RightLowerArm LeftHand RightHand LeftToes RightToes LeftEye RightEye Jaw ' +
   ['Left', 'Right'].flatMap(side => ['Thumb', 'Index', 'Middle', 'Ring', 'Little']
     .flatMap(finger => ['Proximal', 'Intermediate', 'Distal'].map(joint => side + finger + joint))).join(' ') +
