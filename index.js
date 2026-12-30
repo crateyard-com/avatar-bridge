@@ -2,6 +2,7 @@ import { parse } from 'yaml';
 import { readDynamics } from './dynamics.js';
 import { readControls } from './controls.js';
 import { readFeatures } from './features.js';
+import { readScripts } from './scripts.js';
 
 export { copyBehaviourAssets, readAvatarLayers } from './assets.js';
 export { linksIn, readAddedObjects } from './additions.js';
@@ -23,8 +24,8 @@ function fields(text) {
   return Object.values(value)[0];
 }
 
-/** A text asset index shared by selections from one archive. Unreferenced clips are never parsed. */
-export function createReader(files) {
+/** A text asset index shared by selections from one archive. Unreferenced clips are never parsed. names maps the GUID of a script file to its name. */
+export function createReader(files, { names: scriptNames } = {}) {
   const cache = new Map();
   let remaining = 32 * 1024 * 1024, objects = 50000;
   function index(guid, warn) {
@@ -125,8 +126,10 @@ export function createReader(files) {
       const features = readFeatures(ctx);
       if (features && Object.values(features).some(value => Array.isArray(value) && value.length)) result.features = features;
     }
+    const scripts = readScripts({ components, resolve, warn, names: scriptNames, unsupported: result.features?.unsupported });
+    if (scripts.length) result.scripts = scripts;
     return { ...result, warnings: [...warnings] };
   };
 }
 
-export const readAvatar = ({ files, ...selection }) => createReader(files)(selection);
+export const readAvatar = ({ files, names, ...selection }) => createReader(files, { names })(selection);

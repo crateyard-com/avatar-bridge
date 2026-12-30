@@ -1,6 +1,30 @@
 # Avatar Bridge
 
-An independent, data-only reader for avatar assets serialized by the Unity Editor for VRChat. It builds a versioned description of native dynamics and switches. It does not launch the editor, execute imported code, fetch dependencies, upload files or provide an SDK.
+**An open replacement for the editor plugins VRChat avatars depend on.**
+
+Many avatars are built with scripts from paid or separate Unity plugins. VRChat does not run those scripts. They only work when the plugin is installed and turns them into normal VRChat parts before the upload. Without the plugin, the menu, toggles, clothes or movement of the avatar are simply gone.
+
+Avatar Bridge fills that gap:
+
+1. **Read** the settings each script saved on the avatar, without the plugin and without running any code.
+2. **Describe** what they do in plain data: menus, toggles, gestures, clothing links, physics, materials.
+3. **Rebuild** the same result with parts VRChat runs by itself. Your own importer does this step from the description.
+4. **Report** every script that is not supported yet, with its name, settings and what it points at, so support can be added.
+
+Everything here is written from scratch, from the settings saved in an avatar, public manuals and what can be seen in game. It contains no code, animations or pictures from any plugin, and you do not need the plugin to use it.
+
+## What works
+
+| Made with | Status |
+| --- | --- |
+| VRChat's own menus, animation layers, PhysBones, contacts, constraints, seats | Read, or copied as they are |
+| VRCFury | Toggles, gestures, clothing links, shape links and added controllers. The rest is listed in `features.unsupported` |
+| lilToon | Material settings are read |
+| Other shaders | Matched to the closest lilToon look when there is proof in the material |
+| Dynamic Bones | Found and reported, not converted here |
+| Any other script | Listed in `scripts` with its settings |
+
+Missing something? Open an issue with the entry from `scripts`. That is what we work from.
 
 ## Use
 
@@ -11,7 +35,7 @@ import { createReader } from 'avatar-bridge';
 
 // Text assets indexed by GUID, not by filename. Supply the selected prefab and source model GUIDs.
 const read = createReader(files);
-const { version, controls, dynamics, features, warnings } = read({ root, model, meta });
+const { version, controls, dynamics, features, scripts, warnings } = read({ root, model, meta });
 ```
 
 `files` is a `Map<string, string>` with the selected prefab, nested prefabs, expression assets, controllers and animation clips. `meta` is the source model's optional import metadata. Use a new reader per archive. `readAvatar({ files, root, model, meta })` is the single-selection equivalent.
@@ -22,9 +46,21 @@ const { version, controls, dynamics, features, warnings } = read({ root, model, 
 | Expression menus and parameter assets | `controls.parameters` in source order for the accepted controls, including defaults, saved and sync flags |
 | Independent Boolean and integer FX switches | `controls.toggles` with submenu paths and on/off writes for active state, renderer visibility and blend shapes |
 | Saved prefab settings on avatars made with VRCFury | Optional `features` with `toggles`, `gestures`, `links`, `controllers` and `unsupported` |
+| Scripts nothing here rebuilds yet | Optional `scripts`, see below |
 | Ambiguous, unsupported or missing settings | `warnings` with stable reason codes, not user data |
 
 The reader does not run an editor plug-in. A switch or gesture contains `actions` for visibility, scale, blend shapes, material slots and clips. Links describe skeleton attachments and matching blend shapes. Controllers name their menu, parameter and animation files. Resolve their `{guid, fileID}` pairs against the selected archive and check `features.unsupported` before building. An entry names the affected feature and why it could not be read. Treat names and paths as untrusted input.
+
+## Scripts that are not supported yet
+
+```js
+const read = createReader(files, { names }); // names: Map of script GUID to file name, when the archive has the file
+read({ root, model, meta }).scripts;
+// [{ id, name, assembly, count: 2, reasons: [], uses: ['AnimationClip', 'SkinnedMeshRenderer'],
+//    settings: { speed: { type: 'number', values: [2, 5] }, 'rows[].clip': { type: 'link to AnimationClip' } } }]
+```
+
+`settings` are the inputs. `uses` are the kinds of objects the script points at, which is what it can read or change. What it is meant to do cannot be read from a file, so that is for a person to add. Texts are left out, because people type names and paths there. The code of a script is never read.
 
 ## Originals
 
@@ -60,7 +96,7 @@ The caller must unpack safely, cap inputs, validate the output against the final
 
 ## Boundaries
 
-Only text serialization is supported. This is not a general animator, a replacement for third-party editor plugins or a complete prefab importer. Complex overrides, multiple copies of one nested prefab, animations that vary over time, controllers that depend on multiple parameters, and scripts that generate assets during a build are not equivalent to simple switches. Review warnings before building.
+Only files saved as text can be read. Some things are not rebuilt yet: complex overrides and several copies of one nested prefab. `controls` describes simple switches only. Animations that change over time and controllers with several parameters are copied whole instead, see Originals. Always show `warnings`, `features.unsupported` and `scripts` to the owner of the avatar, so nothing goes missing silently.
 
 Use the **Issues** tab to report problems. Share the platform, reader version, reference code and expected behaviour. Do not attach purchased assets, private models, account data or logs. Only submit examples you have permission to publish.
 
