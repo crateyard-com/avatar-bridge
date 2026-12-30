@@ -22,6 +22,8 @@ Everything here is written from scratch, from the settings saved in an avatar, p
 | Modular Avatar | Menus, parameters, object, shape and material changes with every combination worked out, clothing links, bone proxies, shape links, added controllers and motions, bone sizes, PhysBone blockers and parts seen in first person. The rest is listed |
 | lilToon | Material settings are read |
 | Other shaders | Matched to the closest lilToon look when there is proof in the material |
+| VRCQuestTools | PhysBones an avatar only has on PC get `pcOnly: true`. Settings for the editor are passed over |
+| FaceEmo | The menu and animations it made come along, and what it keeps for itself is passed over |
 | Dynamic Bones | Found and reported, not converted here |
 | Any other script | Listed in `scripts` with its settings |
 

@@ -29,7 +29,7 @@ const CURVES = [
 const FILTERS = ['collisionFilter', 'grabFilter', 'poseFilter'];
 
 const has = (data, ...names) => !!data && typeof data === 'object' && names.every((name) => Object.hasOwn(data, name));
-const isPhysBone = (data) => has(data, 'integrationType', 'multiChildType', 'pull', 'spring');
+export const isPhysBone = (data) => has(data, 'integrationType', 'multiChildType', 'pull', 'spring');
 const isCollider = (data) => has(data, 'shapeType', 'insideBounds', 'radius', 'height');
 const isDynamicBone = (data) => has(data, 'm_Damping', 'm_Elasticity') && (has(data, 'm_Root') || has(data, 'm_Roots'));
 const isSet = (ref) => !!ref?.fileID && String(ref.fileID) !== '0';
@@ -203,6 +203,7 @@ export function readDynamics(ctx) {
     const usable = parameter.length <= MAX_PARAMETER && !/[\x00-\x1f]/.test(parameter);
     if (!usable) warn('parameter-invalid');
     bone.parameter = usable ? parameter : '';
+    if (ctx.pcOnly?.has(keyOf(doc))) bone.pcOnly = true;
     bones.push(bone);
   };
 

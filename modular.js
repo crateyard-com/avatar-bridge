@@ -210,9 +210,8 @@ export function readModular({ components, visited, target, warn, bones }, result
     } else if (kind === 'MergeAnimator') {
       const ref = asset(part, data.animator), layer = LAYERS[data.layerType], absolute = data.pathMode === 1, root = !absolute && object(part, data.relativePathRoot);
       if (!ref || !layer) { report(part, 'missing-asset'); continue; }
-      if (on(data.matchAvatarWriteDefaults)) report(part, 'option-match-write-defaults');
       const place = root ? root.name : owner;
-      result.controllers.push({ ...bundle(part), owner: absolute ? '' : place, root: absolute ? '' : place, controllers: [{ ref, layer }], priority: Number(data.layerPriority) || 0, replace: data.mergeAnimatorMode === 1 });
+      result.controllers.push({ ...bundle(part), owner: absolute ? '' : place, root: absolute ? '' : place, controllers: [{ ref, layer }], priority: Number(data.layerPriority) || 0, replace: data.mergeAnimatorMode === 1, matchWriteDefaults: on(data.matchAvatarWriteDefaults) });
     } else if (kind === 'MergeBlendTree') {
       const absolute = data.PathMode === 1, root = !absolute && object(part, data.RelativePathRoot), ref = asset(part, linked(data.Motion) ? data.Motion : data.BlendTree);
       if (!ref) { report(part, 'missing-asset'); continue; }

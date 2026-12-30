@@ -1,9 +1,9 @@
 import { parse } from 'yaml';
-import { readDynamics } from './dynamics.js';
+import { isPhysBone, readDynamics } from './dynamics.js';
 import { readControls } from './controls.js';
 import { BONES, readFeatures } from './features.js';
 import { readModular } from './modular.js';
-import { readScripts } from './scripts.js';
+import { readPlatforms, readScripts } from './scripts.js';
 import { MODEL_ROOT } from './tree.js';
 
 export { copyBehaviourAssets, readAvatarLayers } from './assets.js';
@@ -164,7 +164,8 @@ export function createReader(files, { names: scriptNames, models = [] } = {}) {
     }
     const descriptors = components.filter(({ data }) => data.m_Script?.guid === descriptorGuid &&
       (data.m_Script.fileID === '542108242' || data.expressionsMenu || data.expressionParameters));
-    const ctx = { components, descriptor: descriptors[0], resolve, target, warn };
+    const platforms = readPlatforms({ components, resolve, isPhysBone });
+    const ctx = { components, descriptor: descriptors[0], resolve, target, warn, pcOnly: platforms.pcOnly };
     const result = { version: 1, dynamics: { bones: [], colliders: [] }, controls: { parameters: [], toggles: [] } };
     if (descriptors.length > 1) warn('reader-multiple-avatars');
     else if (![...warnings].some(code => ['reader-limit', 'reader-duplicate-id', 'reader-invalid-object', 'reader-repeated-prefab'].includes(code))) {
@@ -174,7 +175,7 @@ export function createReader(files, { names: scriptNames, models = [] } = {}) {
       readModular({ ...ctx, visited, bones: BONES }, features);
       if (features && Object.values(features).some(value => Array.isArray(value) && value.length)) result.features = features;
     }
-    const scripts = readScripts({ components, resolve, warn, names: scriptNames, unsupported: result.features?.unsupported });
+    const scripts = readScripts({ components, resolve, warn, names: scriptNames, unsupported: result.features?.unsupported, platforms });
     if (scripts.length) result.scripts = scripts;
     return { ...result, warnings: [...warnings] };
   };
