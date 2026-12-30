@@ -23,6 +23,36 @@ const { version, controls, dynamics, warnings } = read({ root, model, meta });
 | Independent Boolean and integer FX switches | `controls.toggles` with submenu paths and on/off writes for active state, renderer visibility and blend shapes |
 | Ambiguous, unsupported or missing settings | `warnings` with stable reason codes, not user data |
 
+## Originals
+
+`readAvatar` describes simple switches. These copy what an avatar already has, word for word, so timings, curves and blending stay the same. Every script, event and object that is not on their short lists is taken out.
+
+```js
+import { copyBehaviourAssets, readAddedObjects, readAvatarLayers } from 'avatar-bridge';
+
+// Prefabs and scenes of one avatar, the outermost first.
+const { layers, menu, parameters } = readAvatarLayers(containers);
+const start = [...layers.flatMap(({ controller, mask }) => [controller, mask]), menu, parameters].filter(Boolean);
+const { files, links, lost } = await copyBehaviourAssets({ start, open, rename, keep, installed });
+const { groups } = readAddedObjects(containers, model);
+```
+
+| Function | Gives |
+| --- | --- |
+| `readAvatarLayers` | The controller and mask of each layer, the menu and the parameters, with the changes outer prefabs make |
+| `copyBehaviourAssets` | Controllers, clips, masks, blend trees, menus and materials under new GUIDs, and `lost` with a reason code for what did not pass |
+| `readAddedObjects` | Sounds, particles, lights, contacts and constraints on added objects or on bones, with every link into the model written down |
+| `parseMaterial` | Everything a `.mat` file holds, whatever its shader is |
+| `matchMaterial` | lilToon settings for a material whose shader is missing. An effect counts only with proof that it is in use, because materials keep the settings of shaders they had before |
+
+`open(guid)` returns `{ name, extension, text }` or null. `rename(guid)` must give a new GUID, so an archive can never replace a file of the project.
+
+## Material slots
+
+Prefabs and clips number the materials of a mesh as the editor does, which is not always the order in the FBX file. The editor numbers them in the order the faces first use them, and leaves out slots without faces. Reorder the slots before applying `m_Materials.Array.data[n]`.
+
+## Limits
+
 The caller must unpack safely, cap inputs, validate the output against the final model and check platform limits. Resolve `@id:` references against the original model using signed decimal IDs. Match paths unambiguously, remap local coordinates when changing bones, and keep the same parameter layout across platforms. Never treat partial recovery as an exact copy. The reader limits indexed text, object counts, prefab depth and controller work; run it in an isolated worker for untrusted inputs.
 
 ## Boundaries
