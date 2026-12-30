@@ -2,6 +2,9 @@ import { parse } from 'yaml';
 import { readDynamics } from './dynamics.js';
 import { readControls } from './controls.js';
 
+export { copyBehaviourAssets, readAvatarLayers } from './assets.js';
+export { unquote } from './text.js';
+
 const descriptorGuid = '67cc4cb7839cd3741b63733d5adf0442';
 const header = /^--- !u!(\d+) &(-?\d{1,20})( stripped)?\r?$/gm;
 const types = new Set([1, 4, 74, 91, 1101, 1102, 1107, 114, 224, 1001, 221, 206, 1109]);
