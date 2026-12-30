@@ -3,6 +3,7 @@
 // Texts are never copied, because people type names and paths there. Script code is never read.
 
 import { modularScript } from './modular.js';
+import { PLUG, SOCKET } from './sockets.js';
 
 // Parts of the game's SDK, and the components that dynamics.js and additions.js read.
 const KNOWN = new Set([
@@ -110,10 +111,11 @@ export function readScripts({ components, resolve, warn, names, unsupported = []
     // Settings saved by kind: { type: { class, ns, asm }, data }.
     const saved = doc.data.references, parts = (Array.isArray(saved?.RefIds) ? saved.RefIds : Object.values(saved ?? {})).filter(part => word(part?.type?.class));
     const read = parts.some(({ type }) => type.asm === 'VRCFury'), modular = modularScript(guid);
-    if (modular) {
-      const script = reasons.has(modular) && entry(`ModularAvatar:${modular}`, modular, 'ModularAvatar');
+    const part = modular || (guid === SOCKET && 'SPSSocket') || (guid === PLUG && 'SPSPlug');
+    if (part) {
+      const tool = modular ? 'ModularAvatar' : 'VRCFury', script = reasons.has(part) && entry(`${tool}:${part}`, part, tool);
       if (!script) continue;
-      for (const code of reasons.get(modular)) script.reasons.add(code);
+      for (const code of reasons.get(part)) script.reasons.add(code);
       describe(script, doc, doc.data);
       continue;
     }

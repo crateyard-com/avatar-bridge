@@ -4,6 +4,7 @@ import { readControls } from './controls.js';
 import { BONES, readFeatures } from './features.js';
 import { readModular } from './modular.js';
 import { readPlatforms, readScripts } from './scripts.js';
+import { readSockets } from './sockets.js';
 import { MODEL_ROOT } from './tree.js';
 
 export { copyBehaviourAssets, readAvatarLayers } from './assets.js';
@@ -173,6 +174,7 @@ export function createReader(files, { names: scriptNames, models = [] } = {}) {
       result.controls = readControls(ctx);
       const features = readFeatures(ctx);
       readModular({ ...ctx, visited, bones: BONES }, features);
+      readSockets(ctx, features);
       if (features && Object.values(features).some(value => Array.isArray(value) && value.length)) result.features = features;
     }
     const scripts = readScripts({ components, resolve, warn, names: scriptNames, unsupported: result.features?.unsupported, platforms });

@@ -4,6 +4,7 @@
  * model is written down, because the finished avatar can have new bones. The caller connects those again.
  */
 
+import { placeSockets } from './sockets.js';
 import { classId, unquote } from './text.js';
 
 // Unity's own parts, by class number.
@@ -43,6 +44,7 @@ function readObjects(text) {
     const [, type, id, stripped] = header;
     found.set(id, { id, type, stripped: Boolean(stripped), body: part.slice(end + 1) });
   }
+  placeSockets(found);
   return found;
 }
 
