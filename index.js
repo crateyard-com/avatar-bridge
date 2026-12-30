@@ -1,6 +1,7 @@
 import { parse } from 'yaml';
 import { readDynamics } from './dynamics.js';
 import { readControls } from './controls.js';
+import { readFeatures } from './features.js';
 
 export { copyBehaviourAssets, readAvatarLayers } from './assets.js';
 export { linksIn, readAddedObjects } from './additions.js';
@@ -9,14 +10,14 @@ export { unquote } from './text.js';
 
 const descriptorGuid = '67cc4cb7839cd3741b63733d5adf0442';
 const header = /^--- !u!(\d+) &(-?\d{1,20})( stripped)?\r?$/gm;
-const types = new Set([1, 4, 74, 91, 1101, 1102, 1107, 114, 224, 1001, 221, 206, 1109]);
+const types = new Set([1, 4, 23, 74, 91, 1101, 1102, 1107, 114, 137, 224, 1001, 221, 206, 1109]);
 const list = value => Array.isArray(value) ? value : [];
 const validName = name => typeof name === 'string' && name.length <= 200 && !/[\x00-\x1f/]/.test(name) ? name : '';
 
 // Parse single objects rather than handing Unity directives or arbitrary tags to a loader.
 // Neither a 64-bit file ID nor a numeric-looking GUID can round-trip through a JS number.
 function fields(text) {
-  const body = text.replace(/\b(fileID|guid):[ \t]*(-?\d{1,20}|[a-f\d]{32})(?=[,}\s]|$)/g, '$1: "$2"');
+  const body = text.replace(/\b(fileID|guid|rid):[ \t]*(-?\d{1,20}|[a-f\d]{32})(?=[,}\s]|$)/g, '$1: "$2"');
   const value = parse(body, { logLevel: 'error', maxAliasCount: 0, uniqueKeys: true, resolveKnownTags: false });
   if (!value || typeof value !== 'object' || Object.keys(value).length !== 1) return;
   return Object.values(value)[0];
@@ -121,6 +122,8 @@ export function createReader(files) {
     else if (![...warnings].some(code => ['reader-limit', 'reader-duplicate-id', 'reader-invalid-object', 'reader-repeated-prefab'].includes(code))) {
       result.dynamics = readDynamics(ctx);
       result.controls = readControls(ctx);
+      const features = readFeatures(ctx);
+      if (features && Object.values(features).some(value => Array.isArray(value) && value.length)) result.features = features;
     }
     return { ...result, warnings: [...warnings] };
   };

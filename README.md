@@ -11,7 +11,7 @@ import { createReader } from 'avatar-bridge';
 
 // Text assets indexed by GUID, not by filename. Supply the selected prefab and source model GUIDs.
 const read = createReader(files);
-const { version, controls, dynamics, warnings } = read({ root, model, meta });
+const { version, controls, dynamics, features, warnings } = read({ root, model, meta });
 ```
 
 `files` is a `Map<string, string>` with the selected prefab, nested prefabs, expression assets, controllers and animation clips. `meta` is the source model's optional import metadata. Use a new reader per archive. `readAvatar({ files, root, model, meta })` is the single-selection equivalent.
@@ -21,7 +21,10 @@ const { version, controls, dynamics, warnings } = read({ root, model, meta });
 | PhysBones and linked colliders | `dynamics.bones` and `dynamics.colliders`, including local-space values, filters, curves and collider indices |
 | Expression menus and parameter assets | `controls.parameters` in source order for the accepted controls, including defaults, saved and sync flags |
 | Independent Boolean and integer FX switches | `controls.toggles` with submenu paths and on/off writes for active state, renderer visibility and blend shapes |
+| Saved prefab settings on avatars made with VRCFury | Optional `features` with `toggles`, `gestures`, `links`, `controllers` and `unsupported` |
 | Ambiguous, unsupported or missing settings | `warnings` with stable reason codes, not user data |
+
+The reader does not run an editor plug-in. A switch or gesture contains `actions` for visibility, scale, blend shapes, material slots and clips. Links describe skeleton attachments and matching blend shapes. Controllers name their menu, parameter and animation files. Resolve their `{guid, fileID}` pairs against the selected archive and check `features.unsupported` before building. An entry names the affected feature and why it could not be read. Treat names and paths as untrusted input.
 
 ## Originals
 
