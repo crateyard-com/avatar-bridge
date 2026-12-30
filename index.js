@@ -4,6 +4,7 @@ import { readControls } from './controls.js';
 
 export { copyBehaviourAssets, readAvatarLayers } from './assets.js';
 export { linksIn, readAddedObjects } from './additions.js';
+export { CUTOUT_OF, matchMaterial, parseMaterial } from './materials.js';
 export { unquote } from './text.js';
 
 const descriptorGuid = '67cc4cb7839cd3741b63733d5adf0442';
