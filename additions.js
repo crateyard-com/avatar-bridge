@@ -8,12 +8,14 @@ import { classId, unquote } from './text.js';
 
 // Unity's own parts, by class number.
 const PARTS = new Map([
+  ['65', 'box colliders'], ['135', 'sphere colliders'], ['136', 'capsule colliders'],
   ['82', 'sounds'], ['198', 'particles'], ['199', 'particles'], ['96', 'particles'], ['120', 'particles'], ['108', 'lights'],
   ['1773428102', 'constraints'], ['1818360608', 'constraints'], ['1818360609', 'constraints'], ['1818360610', 'constraints'], ['895512359', 'constraints'], ['1183024399', 'constraints'],
 ]);
 // VRChat's own parts, by the DLL they are in and their class.
 const scripts = (guid, space, names, kind) => names.map((name) => [`${guid}:${classId(space + name)}`, kind]);
 const SCRIPTS = new Map([
+  ...scripts('67cc4cb7839cd3741b63733d5adf0442', 'VRC.SDK3.Avatars.Components', ['VRCStation'], 'stations'),
   ...scripts('80f1b8067b0760e4bb45023bc2e9de66', 'VRC.SDK3.Dynamics.Contact.Components', ['VRCContactSender', 'VRCContactReceiver'], 'contacts'),
   ...scripts('58e2f01a24261a14cb82e6d3399e8b16', 'VRC.SDK3.Dynamics.Constraint.Components', ['Parent', 'Position', 'Rotation', 'Scale', 'Aim', 'LookAt'].map((name) => `VRC${name}Constraint`), 'constraints'),
   ...scripts('67cc4cb7839cd3741b63733d5adf0442', 'VRC.SDK3.Avatars.Components', ['VRCSpatialAudioSource'], 'sounds'),
@@ -76,7 +78,7 @@ export function linksIn(body) {
 }
 
 /**
- * @param {{ guid: string, text: string }[]} containers the prefabs and scenes of one avatar, the outermost first
+ * @param {{ guid: string, text: string, attachment?: boolean }[]} containers the prefabs and scenes of one avatar, the outermost first. Mark referenced accessory prefabs as attachments.
  * @param {string} model the guid of its model
  * @returns {{ groups: { parent: string, name: string, prefab: string, root: string, onto?: boolean, links: { object: string, property: string, target: string }[] }[], kinds: string[], files: string[] }}
  *   parent and target are "" for the avatar itself, or "@id:" and Unity's number for a part of the model. files are guids in the prefabs.
@@ -92,8 +94,29 @@ export function readAddedObjects(containers, model) {
     return MODEL_ROOT.has(source) ? '' : `@id:${source}`;
   };
   const groups = [], kinds = new Set(), files = new Set();
-  let objects = 0;
-  for (const [guid, all] of parsed) {
+  let objects = 0, records = 0;
+  for (const { guid, attachment } of containers) {
+    if (attachment) continue;
+    const all = parsed.get(guid);
+    // An accessory can be a separate prefab. Follow only instances parented to this model.
+    for (const instance of all.values()) {
+      if (instance.type !== '1001') continue;
+      const source = link(instance.body, 'm_SourcePrefab')?.[2];
+      if (source === model || !parsed.has(source)) continue;
+      const parent = inModel(guid, instance.body.match(/^    m_TransformParent: \{fileID: (-?\d+)\}/m)?.[1]);
+      if (parent === null) continue;
+      const parts = parsed.get(source);
+      records += parts.size;
+      if (records > MAX_OBJECTS * 6) return { groups: [], kinds: ['too-many'], files: [] };
+      const own = attached(parts, instance.body, source, id => inModel(guid, id));
+      collect(own.parts, () => parent, own.links, `${source}/${instance.id}`);
+    }
+    collect(all, top => inModel(guid, link(top.body, 'm_Father')?.[1]), [], '', guid);
+  }
+  if (objects > MAX_OBJECTS) return { groups: [], kinds: ['too-many'], files: [] };
+  return { groups, kinds: [...kinds], files: [...files] };
+
+  function collect(all, parentOf, overrides, key, guid) {
     const transforms = [...all.values()].filter(({ type, stripped }) => type === '4' && !stripped);
     const children = Map.groupBy(transforms, ({ body }) => link(body, 'm_Father')?.[1]);
     const parts = Map.groupBy([...all.values()].filter(({ type, stripped, body }) => !stripped && kindOf(type, body)), ({ body }) => link(body, 'm_GameObject')?.[1]);
@@ -121,17 +144,20 @@ export function readAddedObjects(containers, model) {
     }
     const nameOf = (transform) => unquote(all.get(link(transform.body, 'm_GameObject')?.[1])?.body.match(/^ {2}m_Name: (.*)$/m)?.[1]);
     for (const top of transforms) {
-      const parent = inModel(guid, link(top.body, 'm_Father')?.[1]);
+      const parent = key && link(top.body, 'm_Father')?.[1] !== '0' ? null : parentOf(top);
       if (parent === null) continue;
       // The whole branch, so a part keeps its place under empty objects.
       const branch = [top];
-      for (const item of branch) branch.push(...children.get(item.id) ?? []);
+      for (const item of branch) {
+        if (branch.length > MAX_OBJECTS) { objects = Infinity; return; }
+        branch.push(...children.get(item.id) ?? []);
+      }
       const own = branch.flatMap(({ body }) => parts.get(link(body, 'm_GameObject')?.[1]) ?? []);
       if (!own.length) continue;
       objects += branch.length;
-      if (objects > MAX_OBJECTS) return { groups: [], kinds: ['too-many'], files: [] };
+      if (objects > MAX_OBJECTS) return;
       const kept = new Set([...branch, ...branch.map(({ body }) => all.get(link(body, 'm_GameObject')?.[1])), ...own].filter(Boolean).map(({ id }) => id));
-      const links = [];
+      const links = overrides.filter(item => kept.has(item.object));
       const documents = [...kept].map((id) => {
         const { type, body } = all.get(id);
         if (kindOf(type, body)) kinds.add(kindOf(type, body));
@@ -147,8 +173,31 @@ export function readAddedObjects(containers, model) {
         for (const [, used] of text.replace(SCRIPT, '').matchAll(/guid:\s+([a-f0-9]{32})/g)) if (!used.startsWith('0000000000000000')) files.add(used);
         return `--- !u!${type} &${id}\n${text}`;
       });
-      groups.push({ parent, name: nameOf(top), root: top.id, prefab: `%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n${documents.map((text) => text.replace(/\n*$/, '\n')).join('')}`, links });
+      groups.push({ parent, name: nameOf(top), root: key ? `${key}/${top.id}` : top.id, prefab: `%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n${documents.map((text) => text.replace(/\n*$/, '\n')).join('')}`, links });
     }
   }
-  return { groups, kinds: [...kinds], files: [...files] };
+}
+
+// Copy only overridden records. Never interpolate arbitrary property paths or script references into the output.
+function attached(source, instance, guid, resolve) {
+  const parts = new Map(source), links = [];
+  for (const item of instance.split(/^    - target: /m).slice(1)) {
+    const [, id, owner, path, value, ref] = item.match(/^\{fileID: (-?\d+), guid: ([a-f0-9]{32}),\s*type: \d+\}\n      propertyPath: (.+)\n      value: *(.*)\n      objectReference: \{fileID: (-?\d+)\}/) ?? [];
+    const part = parts.get(id);
+    if (owner !== guid || !part) continue;
+    let body = part.body;
+    const axis = path.match(/^(m_LocalScale|m_LocalPosition|m_LocalRotation)\.([xyzw])$/);
+    if (axis && part.type === '4' && value && Number.isFinite(Number(value))) {
+      body = body.replace(new RegExp(`^(  ${axis[1]}: \\{.*?\\b${axis[2]}: )[^,}]+`, 'm'), (_, start) => start + Number(value));
+    } else if (part.type === '1' && path === 'm_Name') {
+      body = body.replace(/^  m_Name:.*$/m, () => `  m_Name: ${JSON.stringify(unquote(value))}`);
+    } else if (/^(m_Enabled|m_IsActive)$/.test(path) && /^[01]$/.test(value)) {
+      body = body.replace(new RegExp(`^  ${path}: .*`, 'm'), `  ${path}: ${value}`);
+    } else if (/^(?:m_Sources\.Array\.data\[\d+\]\.sourceTransform|Sources\.source\d+\.SourceTransform|TargetTransform)$/.test(path)) {
+      const target = resolve(ref);
+      if (target !== null) links.push({ object: id, property: path, target });
+    }
+    if (part.body !== body) parts.set(id, { ...part, body });
+  }
+  return { parts, links };
 }

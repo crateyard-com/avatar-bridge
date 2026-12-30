@@ -11,6 +11,30 @@ const object = (id, name, transform, father, parts = []) => `--- !u!1 &${id}\nGa
 const script = (id, owner, kind, rest) => `--- !u!114 &${id}\nMonoBehaviour:\n  m_GameObject: {fileID: ${owner}}\n  m_Script: ${kind}\n${rest}`;
 
 describe('readAddedObjects', () => {
+  test('attaches only the accessory instances on the avatar, with their scale and safe components', () => {
+    const station = `{fileID: ${classId('VRC.SDK3.Avatars.ComponentsVRCStation')}, guid: 67cc4cb7839cd3741b63733d5adf0442, type: 3}`;
+    const instance = (id, parent) => `--- !u!1001 &${id}
+PrefabInstance:
+  m_Modification:
+    m_TransformParent: {fileID: ${parent}}
+    m_Modifications:
+    - target: {fileID: 11, guid: ${OUTER}, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 1.25
+      objectReference: {fileID: 0}
+  m_SourcePrefab: {fileID: 100100000, guid: ${OUTER}, type: 3}
+`;
+    const seat = object(10, 'Seat', 11, 0, [12, 13, 14]).replace('  m_Children:', '  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Children:');
+    const { groups } = readAddedObjects([
+      { guid: SCENE, text: yaml(bone(40, 400000), instance(50, 40), instance(51, 0)) },
+      { guid: OUTER, attachment: true, text: yaml(seat, script(12, 10, station, ''), '--- !u!65 &13\nBoxCollider:\n  m_GameObject: {fileID: 10}\n', script(14, 10, `{fileID: 11500000, guid: ${OUTER}, type: 3}`, '  unsafe: 1\n')) },
+    ], MODEL);
+    expect(groups).toMatchObject([{ parent: '', name: 'Seat' }]);
+    expect(groups[0].prefab).toContain('m_LocalScale: {x: 1, y: 1.25, z: 1}');
+    expect(groups[0].prefab).toContain(station);
+    expect(groups[0].prefab).toContain('BoxCollider:');
+    expect(groups[0].prefab).not.toContain('unsafe');
+  });
   test('keeps an item with its constraint and remembers the bones it follows', () => {
     const sources = '  TargetTransform: {fileID: 0}\n  Sources:\n    source0:\n      SourceTransform: {fileID: 50}\n      Weight: 0.3300001\n    source1:\n      SourceTransform: {fileID: 11}\n      Weight: 1\n';
     const { groups, kinds } = readAddedObjects([{ guid: SCENE, text: yaml(bone(40, 111), bone(50, 222), object(10, 'Sword', 11, 40, [12, 13]), script(12, 10, constraint, sources), script(13, 10, `{fileID: 11500000, guid: ${OUTER}, type: 3}`, '  code: 1\n')) }], MODEL);
