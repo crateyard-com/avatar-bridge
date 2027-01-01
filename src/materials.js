@@ -111,30 +111,23 @@ export function matchMaterial(matText) {
   });
 
   const bumps = picture('_NormalMap', '_BumpMap'), height = number('_BumpScale', '_NormalMapScale') ?? 1;
-  if (bumps && height !== 0) use('surface detail', () => {
+  if (bumps && height !== 0 && number('_UseBumpMap') !== 0) use('surface detail', () => {
     Object.assign(floats, { _UseBumpMap: 1, _BumpScale: clamp(height, -10, 10) });
     textures._BumpMap = bumps;
   });
 
   // Unity gives every material a black glow, and some shaders a white one. White lights up everything without a picture that says where.
   const glow = color('_EmissionColor', '_Emissive_Color'), glows = picture('_EmissionMap', '_Emissive_Tex'), strength = number('_EmissionStrength') ?? 1;
-  const isOn = number('_EnableEmission') !== 0 && strength > 0;
+  const isOn = number('_EnableEmission') !== 0 && number('_UseEmission') !== 0 && strength > 0;
   // Only switches that are on count, so all of them have to be: AudioLink, the glow, and the glow following the sound.
-  const heard = number('_UseAudioLink') === 1 && GLOWS.some((end) => number(`_UseEmission${end}`) === 1
-    && number(`_AudioLink2Emission${end}`) === 1 && !isBlack(color(`_Emission${end}Color`)));
-  if (heard) use('AudioLink glow', () => {
-    const shown = GLOWS.filter((end) => number(`_UseEmission${end}`) === 1);
-    const ownGlow = shown.map((end) => new RegExp(end ? '^_(UseEmission2nd$|Emission2nd)' : '^_(UseEmission$|Emission(?!2nd))'));
-    const keep = (from, to) => {
-      for (const [name, value] of Object.entries(from)) {
-        if (SOUND.test(name) || ownGlow.some((pattern) => pattern.test(name))) to[name] = value;
-      }
-    };
-    keep(saved, floats);
-    keep(ints, floats);
-    keep(savedColors, colors);
-    keep(Object.fromEntries(Object.entries(savedTextures).filter(([, found]) => found.guid)), textures);
-    colors._AudioLinkDefaultValue ??= STEADY;
+  const shown = GLOWS.filter(end => number(`_UseEmission${end}`) === 1 && !isBlack(color(`_Emission${end}Color`)));
+  const heard = number('_UseAudioLink') === 1 && shown.some(end => number(`_AudioLink2Emission${end}`) === 1);
+  // Derivatives can use the same layer settings even when the shader GUID changed.
+  // Keep UV transforms, masks and animation settings only for enabled layers.
+  const keepLayers = [];
+  if (shown.length) use(heard ? 'AudioLink glow' : 'glow', () => {
+    for (const end of shown) keepLayers.push(end ? /^_(UseEmission2nd$|Emission2nd)/ : /^_(UseEmission$|Emission(?!2nd))/);
+    if (heard) keepLayers.push(SOUND);
   });
   else if (glow && !isBlack(glow) && isOn && (glows || (words.has('_EMISSION') && glow.slice(0, 3).some((part) => part < 0.99)))) use('glow', () => {
     floats._UseEmission = 1;
@@ -142,6 +135,23 @@ export function matchMaterial(matText) {
     if (glows) textures._EmissionMap = glows;
   });
 
+  for (const suffix of ['2nd', '3rd']) {
+    if (number(`_UseMain${suffix}Tex`) !== 1 || !picture(`_Main${suffix}Tex`)) continue;
+    use(`${suffix} texture`, () => keepLayers.push(new RegExp(`^_(UseMain${suffix}Tex$|Main${suffix}|Color${suffix}$)`)));
+  }
+  if (keepLayers.length) {
+    const keep = (from, to) => {
+      for (const name in from) {
+        if (to === textures && !from[name].guid) continue;
+        if (keepLayers.some(pattern => pattern.test(name))) to[name] = from[name];
+      }
+    };
+    keep(saved, floats);
+    keep(ints, floats);
+    keep(savedColors, colors);
+    keep(savedTextures, textures);
+    if (heard) colors._AudioLinkDefaultValue ??= STEADY;
+  }
   const cap = picture('_MatCap', '_Matcap', '_MatCap_Sampler', '_SphereAdd', '_MatCapTex');
   // 0 switches it off in the shaders that have these.
   if (cap && number('_MatcapType', '_MatCap_On', '_UseMatCap', '_MatcapEnable') !== 0) use('reflections', () => {

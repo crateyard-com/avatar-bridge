@@ -87,6 +87,22 @@ describe('a shader that is not there', () => {
     expect(settings.colors._EmissionColor).toEqual([0, 0, 1, 1]);
   });
 
+  it('keeps enabled decal placement, tint, mask and the independent second glow without reactivating old layers', () => {
+    const text = material({
+      textures: { _Main2ndTex: picture('a'), _Main2ndBlendMask: picture('b'), _Main3rdTex: picture('c'),
+        _Emission2ndMap: picture('d'), _EmissionMap: picture('e'), _BumpMap: picture('f') },
+      floats: { _UseMain2ndTex: 1, _Main2ndTexIsDecal: 1, _Main2ndTexAngle: 0.4, _UseMain3rdTex: 0,
+        _UseEmission: 0, _UseEmission2nd: 1, _Emission2ndBlend: 0.6, _UseBumpMap: 0 },
+      colors: { _Color2nd: [0.5, 1, 0, 0.8], _EmissionColor: [4, 0, 0], _Emission2ndColor: [0, 1, 2] },
+    }).replace('m_Offset: {x: 0, y: 0}', 'm_Offset: {x: 0.2, y: -0.3}');
+    const { settings } = matchMaterial(text);
+    expect(settings.floats).toMatchObject({ _Main2ndTexIsDecal: 1, _Main2ndTexAngle: 0.4, _Emission2ndBlend: 0.6 });
+    expect(settings.colors).toMatchObject({ _Color2nd: [0.5, 1, 0, 0.8], _Emission2ndColor: [0, 1, 2, 1] });
+    expect(settings.textures._Main2ndTex.offset).toEqual([0.2, -0.3]);
+    expect(Object.keys(settings.textures).sort()).toEqual(['_Emission2ndMap', '_Main2ndBlendMask', '_Main2ndTex']);
+    expect(settings.colors._EmissionColor).toBeUndefined();
+  });
+
   it('cuts out or sees through only when the material says so', () => {
     const shader = (options) => matchMaterial(material(options)).settings.guid;
     expect(shader({ tags: { RenderType: 'TransparentCutout' } })).toBe(CUTOUT);
