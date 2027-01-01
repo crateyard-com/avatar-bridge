@@ -38,6 +38,15 @@ test('an unknown script is described by its settings and what it points at, with
   expect(JSON.stringify(scripts)).not.toContain('Private');
 });
 
+test('a rebuilt Dynamic Bone is not listed as an unknown script, and can be only for PC', () => {
+  const text = component(30, script, '  m_Root: {fileID: 10}\n  m_Damping: 0.1\n  m_Elasticity: 0.1\n')
+    + component(31, 'd'.repeat(32), '  m_Direction: 1\n  m_Center: {x: 0, y: 0, z: 0}\n  m_Bound: 0\n  m_Radius: 0.1\n')
+    + component(32, '018c94f1c1f806f449e19a9809861706', '  componentSettings:\n  - component: {fileID: 30}\n    removeOnPC: 0\n    removeOnAndroid: 1\n');
+  const result = read(text);
+  expect(result.dynamics.bones.map(({ pcOnly }) => pcOnly)).toEqual([true]);
+  expect(result.scripts).toBeUndefined();
+});
+
 test('components of the game itself are not listed', () => {
   expect(read(component(30, '2a2c05204084d904aa4945ccff20d8e5', '  pull: 0.2\n')).scripts).toBeUndefined();
 });

@@ -2,6 +2,7 @@
 // Only what the avatar's own file says: which script, which settings of which type, and what they point at.
 // Texts are never copied, because people type names and paths there. Script code is never read.
 
+import { isDynamicBone, isDynamicCollider } from './dynamic-bone.js';
 import { modularScript } from './modular.js';
 
 // Parts of the game's SDK, and the components that dynamics.js and additions.js read.
@@ -41,7 +42,7 @@ export function readPlatforms({ components, resolve, isPhysBone }) {
       if (!removeOnPC && !removeOnAndroid) continue;
       let found = resolve(doc, component);
       for (let depth = 0; found?.stripped && depth < 12; depth++) found = resolve(found, found.data.m_CorrespondingSourceObject);
-      if (found && !removeOnPC && isPhysBone(found.data)) pcOnly.add(`${found.guid}:${found.id}`);
+      if (found && !removeOnPC && (isPhysBone(found.data) || isDynamicBone(found.data))) pcOnly.add(`${found.guid}:${found.id}`);
       else rest.add(doc);
     }
   }
@@ -107,6 +108,8 @@ export function readScripts({ components, resolve, warn, names, unsupported = []
     const { guid, fileID } = doc.data.m_Script ?? {};
     if (!guid || KNOWN.has(guid) || EDITOR_ONLY.has(guid) || guid.startsWith('0000000000000000')) continue;
     if (guid === PLATFORM_REMOVER && platforms && !platforms.rest.has(doc)) continue;
+    // dynamics.js rebuilds these, and says what it could not keep.
+    if (isDynamicBone(doc.data) || isDynamicCollider(doc.data)) continue;
     // Settings saved by kind: { type: { class, ns, asm }, data }.
     const saved = doc.data.references, parts = (Array.isArray(saved?.RefIds) ? saved.RefIds : Object.values(saved ?? {})).filter(part => word(part?.type?.class));
     const read = parts.some(({ type }) => type.asm === 'VRCFury'), modular = modularScript(doc.data);

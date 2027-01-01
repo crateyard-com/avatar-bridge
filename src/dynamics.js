@@ -1,5 +1,8 @@
 // PhysBones and PhysBone colliders, read from saved component data only. Components are told apart by their serialized
-// fields. Lengths, positions and rotations stay in the local space of the component's root transform.
+// fields. Lengths, positions and rotations stay in the local space of the component's root transform. Dynamic Bones are
+// restated as both (dynamic-bone.js), and give way to a PhysBone on the same root.
+
+import { isDynamicBone, isDynamicCollider, toPhysBone, toPhysCollider } from './dynamic-bone.js';
 
 const MAX_BONES = 256;
 const MAX_COLLIDERS = 256;
@@ -31,7 +34,7 @@ const FILTERS = ['collisionFilter', 'grabFilter', 'poseFilter'];
 const has = (data, ...names) => !!data && typeof data === 'object' && names.every((name) => Object.hasOwn(data, name));
 export const isPhysBone = (data) => has(data, 'integrationType', 'multiChildType', 'pull', 'spring');
 const isCollider = (data) => has(data, 'shapeType', 'insideBounds', 'radius', 'height');
-const isDynamicBone = (data) => has(data, 'm_Damping', 'm_Elasticity') && (has(data, 'm_Root') || has(data, 'm_Roots'));
+const isSolid = (data) => isCollider(data) || isDynamicCollider(data);
 const isSet = (ref) => !!ref?.fileID && String(ref.fileID) !== '0';
 const list = (value) => (Array.isArray(value) ? value : []);
 const number = (value) => (typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN);
@@ -44,12 +47,13 @@ export function readDynamics(ctx) {
   const colliders = [];
   const indexes = new Map();
   const found = [];
+  const dynamic = [];
   const shapes = new Map();
 
   for (const doc of list(ctx.components)) {
     if (isPhysBone(doc?.data)) found.push(doc);
-    else if (isCollider(doc?.data)) shapes.set(keyOf(doc), doc);
-    else if (isDynamicBone(doc?.data)) warn('dynamic-bone-unsupported');
+    else if (isSolid(doc?.data)) shapes.set(keyOf(doc), doc);
+    else if (isDynamicBone(doc?.data)) dynamic.push(doc);
   }
 
   const bounded = (value, fallback, low, high) => {
@@ -143,7 +147,7 @@ export function readDynamics(ctx) {
     if (colliders.length >= MAX_COLLIDERS) warn('too-many-colliders');
     else {
       const root = rootOf(doc);
-      if (root) at = colliders.push(readCollider(doc.data, root)) - 1;
+      if (root) at = colliders.push(readCollider(isCollider(doc.data) ? doc.data : toPhysCollider(doc.data, warn), root)) - 1;
       else warn('collider-target-missing');
     }
     indexes.set(key, at);
@@ -153,11 +157,11 @@ export function readDynamics(ctx) {
   // A collider inside a nested prefab is referenced through a stand-in that names its source.
   const colliderAt = (doc, ref) => {
     let item = ctx.resolve(doc, ref);
-    for (let hop = 0; item && hop < MAX_HOPS && !isCollider(item.data) && isSet(item.data?.m_CorrespondingSourceObject); hop++) {
+    for (let hop = 0; item && hop < MAX_HOPS && !isSolid(item.data) && isSet(item.data?.m_CorrespondingSourceObject); hop++) {
       item = ctx.resolve(item, item.data.m_CorrespondingSourceObject);
     }
     if (!item) warn('collider-missing');
-    else if (!isCollider(item.data)) warn('collider-invalid');
+    else if (!isSolid(item.data)) warn('collider-invalid');
     // Only the copy in the selected hierarchy carries the prefab's overrides.
     else if (!shapes.has(keyOf(item))) warn('collider-missing');
     else return shapes.get(keyOf(item));
@@ -209,7 +213,31 @@ export function readDynamics(ctx) {
 
   if (found.length > MAX_BONES) warn('too-many-bones');
   for (const doc of found.slice(0, MAX_BONES)) readBone(doc);
+
+  // A bone swings only once: a PhysBone comes first, then a Dynamic Bone that is switched on.
+  const taken = new Set(bones.map(({ root }) => root));
+  const readDynamicBone = (doc) => {
+    const refs = [doc.data.m_Root, ...list(doc.data.m_Roots)].filter(isSet);
+    if (!refs.length && isSet(doc.data.m_GameObject)) refs.push(doc.data.m_GameObject);
+    if (!refs.length) return warn('root-missing');
+    if (refs.length > MAX_BONES) warn('too-many-bones');
+    let converted;
+    for (const ref of refs.slice(0, MAX_BONES)) {
+      const root = ctx.target(doc, ref);
+      if (!root) warn('root-missing');
+      else if (taken.has(root)) warn('dynamic-bone-duplicate');
+      else if (bones.length >= MAX_BONES) return warn('too-many-bones');
+      else {
+        taken.add(root);
+        converted ??= toPhysBone(doc.data, warn);
+        readBone({ ...doc, data: { ...converted, rootTransform: ref } });
+      }
+    }
+  };
+  const on = (doc) => flag(doc.data.m_Enabled, true);
+  for (const doc of dynamic.sort((a, b) => on(b) - on(a))) readDynamicBone(doc);
+
   // A global collider works on other people's PhysBones, so it matters even when nothing here lists it.
-  for (const doc of shapes.values()) if (globalMode(doc.data) !== 0) colliderIndex(doc);
+  for (const doc of shapes.values()) if (isCollider(doc.data) && globalMode(doc.data) !== 0) colliderIndex(doc);
   return { bones, colliders };
 }
