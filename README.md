@@ -72,12 +72,13 @@ The [Bun library](src/index.js) is for **importer developers**. It reads seriali
 | --- | --- |
 | Native expressions and FX | Menu paths, parameter defaults, saved and sync flags, independent Bool and Int switches affecting active state, renderer visibility and blend shapes. Missing-half recovery includes supported 1D float blend trees |
 | Original animation assets | Layer and mask links, controllers, clips, blend trees, expression files and materials. Allowlisted SDK state behaviours survive. Unknown behaviours and animation events are removed |
-| PhysBones | Bones, collider indices, filters, curves, local-space settings. Not a Dynamic Bone converter |
+| PhysBones | Bones, collider indices, filters, curves and local-space settings. Native bones take priority over legacy components on the same root |
+| Dynamic Bone | Converts roots, exclusions, damping, elasticity, stiffness, inertia, vertical gravity, radii, distribution curves, end offsets and linked sphere, capsule and plane colliders to PhysBone data. Motion is approximate: relative tip lengths, tapered capsules, forces, friction, axis locks and distance-based disabling do not transfer exactly |
 | Added objects | Groups, colliders, sounds, particles, lights, stations, contact senders and receivers, supported Unity and VRChat constraints |
-| VRCFury | Toggle, Gesture Driver, Armature Link, Blend Shape Link, Full Controller and Show In First Person settings. Supported actions: objects, blend shapes, scale, clips, material slots and scalar material properties. Includes supported local/remote and platform splits |
-| Modular Avatar | Menu items and installers, parameters, object/shape/material changes and swaps, armature merges, bone proxies, blend shape sync, merged animators and blend trees, scale adjusters, PhysBone blockers and visible head accessories |
+| VRCFury | Toggle including icon references, Gesture Driver, Armature Link, Blend Shape Link, Full Controller and Show In First Person settings. Supported actions: objects, blend shapes, scale, clips, material slots and scalar material properties. Includes supported local/remote and platform splits |
+| Modular Avatar | Menu items and installers, control and folder icon references, parameters, object/shape/material changes and swaps, armature merges, bone proxies, blend shape sync, merged animators and blend trees, scale adjusters, PhysBone blockers and visible head accessories |
 | Missing GoGo Loco or VRLabs Marker controller | Recognized path produces a `locomotion` or `marker` replacement **request**, not the original controller or a bundled recreation |
-| Materials | Parses saved properties. Maps supported base, shade, normal, emission, AudioLink glow, matcap, rim, outline, culling and alpha settings to an approximate lilToon material. No shaders are included |
+| Materials | Parses saved properties. Maps supported base, second and third texture layers, decal masks, shade, normal, both emission layers, AudioLink glow, matcap, rim, outline, culling and alpha settings to an approximate lilToon material. No shaders are included |
 | VRCQuestTools and FaceEmo | Marks supported PC-only PhysBones. Reads surviving native assets, not editor projects or conversion pipelines |
 | Other components | Reports unknown scripts and unsupported options where identifiable. Does not execute scripts, restore purchases or infer arbitrary code from a name |
 
@@ -107,6 +108,16 @@ const { controls, dynamics, features, replacements, scripts, warnings } = result
 - `parseMaterial(text)` reads `.mat` properties. `matchMaterial(text)` returns fallback settings, effects and a shine hint.
 - Surface `warnings`, `features?.unsupported`, `scripts` and `lost`. Treat names, paths and settings as untrusted. Bound archive extraction and isolate the reader. Binary data, repeated nested prefabs and complex overrides can prevent recovery.
 </details>
+
+## Compare renders
+
+Capture a working original and a repaired copy as two folders of matching PNG filenames. Use the same camera, lighting, pose, animation time, resolution and platform. Include a blink, speech shapes, side views and each outfit state you care about. From this checkout after `bun install`:
+
+```sh
+bun run compare ./reference ./repaired ./differences
+```
+
+The optional third path must be new. It receives transparent overlays for changed frames, from yellow for small channel differences to red for large ones. The JSON report lists the changed pixel count and largest channel difference (0–255). Exit `0` means matching decoded pixels, `1` means changed, missing, extra or resized frames, and `2` means invalid input. RGB under zero alpha on both sides is ignored. Only top-level PNGs are compared, one pair at a time. This does not launch Unity or prove behavior between frames.
 
 ## Development
 

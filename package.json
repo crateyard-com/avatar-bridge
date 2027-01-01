@@ -7,7 +7,9 @@
   "scripts": {
     "test": "bun test",
     "package": "bun cli/package.js",
+    "compare": "bun cli/compare.js",
     "repair": "bun cli/repair.js"
   },
-  "dependencies": { "yaml": "^2.8.2" }
+  "dependencies": { "yaml": "^2.8.2" },
+  "devDependencies": { "pngjs": "^7.0.0" }
 }
