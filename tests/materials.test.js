@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { matchMaterial, parseMaterial } from './index.js';
+import { matchMaterial, parseMaterial } from 'avatar-bridge';
 
 const LILTOON = 'df12117ecd77c31469c224178886498e', OUTLINE = 'efa77a80ca0344749b4f19fdd5891cbe';
 const CUTOUT = '85d6126cae43b6847aff4b13f4adb8ec', TRANSPARENT = '165365ab7100a044ca85fc8c33548a62';

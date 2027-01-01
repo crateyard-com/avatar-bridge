@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { linksIn, readAddedObjects } from './index.js';
+import { linksIn, readAddedObjects } from 'avatar-bridge';
 
 const MODEL = 'a'.repeat(32), SCENE = 'b'.repeat(32), OUTER = 'c'.repeat(32);
 const classId = (name) => new Bun.CryptoHasher('md4').update(`s\0\0\0${name}`).digest().readInt32LE(0);

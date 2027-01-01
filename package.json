@@ -2,7 +2,7 @@
   "name": "avatar-bridge",
   "version": "0.3.0",
   "type": "module",
-  "exports": "./index.js",
+  "exports": "./src/index.js",
   "license": "MIT",
   "scripts": { "test": "bun test" },
   "dependencies": { "yaml": "^2.8.2" }

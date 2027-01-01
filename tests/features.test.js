@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readAvatar } from './index.js';
+import { readAvatar } from 'avatar-bridge';
 
 const root = 'a'.repeat(32), model = 'c'.repeat(32), clip = '1'.repeat(32), mat = '2'.repeat(32), fx = '3'.repeat(32);
 // 64-bit IDs one apart, which round to the same JS number.

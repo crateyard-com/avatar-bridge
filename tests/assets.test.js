@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { copyBehaviourAssets, readAvatarLayers } from './index.js';
+import { copyBehaviourAssets, readAvatarLayers } from 'avatar-bridge';
 
 const SDK3 = '67cc4cb7839cd3741b63733d5adf0442';
 const id = (letter) => letter.repeat(32);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readControls } from './controls.js';
+import { readControls } from '../src/controls.js';
 
 const ref = id => ({ fileID: id });
 const curve = (path, attribute, value, classID = attribute === 'm_IsActive' ? 1 : 137) =>

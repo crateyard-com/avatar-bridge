@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readAvatar } from './index.js';
+import { readAvatar } from 'avatar-bridge';
 
 const root = 'a'.repeat(32), model = 'c'.repeat(32), outfit = 'e'.repeat(32), shared = 'd'.repeat(32);
 const SCRIPT = {

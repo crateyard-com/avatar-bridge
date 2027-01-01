@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readDynamics } from './dynamics.js';
+import { readDynamics } from '../src/dynamics.js';
 
 const ref = (fileID) => ({ fileID });
 const doc = (id, data, guid = 'a') => ({ guid, id, type: 114, data });

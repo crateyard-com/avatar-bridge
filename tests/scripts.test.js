@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createReader } from './index.js';
+import { createReader } from 'avatar-bridge';
 
 const root = 'a'.repeat(32), script = 'b'.repeat(32), model = 'c'.repeat(32);
 const scene = `--- !u!1 &10

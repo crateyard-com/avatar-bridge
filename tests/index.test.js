@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createReader, readAvatar } from './index.js';
+import { createReader, readAvatar } from 'avatar-bridge';
 
 const root = 'a'.repeat(32), child = '0'.repeat(31) + '1', model = 'c'.repeat(32);
 const instance = guid => `--- !u!1001 &1
