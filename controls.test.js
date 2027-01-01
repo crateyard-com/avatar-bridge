@@ -34,17 +34,17 @@ function avatar() {
   const toggle = (name, parameter, value = 1) => ({ name, type: 102, parameter: { name: parameter }, value });
   const bool = (name, extra) => ({ name, valueType: 2, defaultValue: 0, saved: 1, networkSynced: 1, ...extra });
 
-  function read({ controls, parameters, layers, animator = parameters.map(p => ({ m_Name: p.name, m_Type: p.valueType === 2 ? 4 : 3 })) }) {
+  function read({ controls, parameters, layers, features, animator = parameters.map(p => ({ m_Name: p.name, m_Type: p.valueType === 2 ? 4 : 3 })) }) {
     const descriptor = {
       guid: 'a', id: '1', type: 114,
       data: {
         customExpressions: 1, customizeAnimationLayers: 1,
-        expressionsMenu: add(114, { controls }),
-        expressionParameters: add(114, { parameters }),
+        expressionsMenu: controls ? add(114, { controls }) : ref('9999'),
+        expressionParameters: parameters ? add(114, { parameters }) : ref('9998'),
         baseAnimationLayers: [{ type: 5, isDefault: 0, animatorController: add(91, { m_AnimatorParameters: animator, m_AnimatorLayers: layers }) }],
       },
     };
-    const result = readControls({ descriptor, resolve: (_, target) => docs.get(target?.fileID), warn: code => warnings.add(code) });
+    const result = readControls({ descriptor, resolve: (_, target) => docs.get(target?.fileID), warn: code => warnings.add(code) }, features);
     return { ...result, warnings: [...warnings] };
   }
   return { add, clip, state, condition, transition, connect, layer, pair, toggle, bool, read };
@@ -87,6 +87,34 @@ describe('readControls', () => {
   });
 
   const hatClips = a => [a.clip(curve('Hat', 'm_IsActive', 0)), a.clip(curve('Hat', 'm_IsActive', 1))];
+  test('rebuilds a missing menu from declared, working switches but never a private FX input', () => {
+    const a = avatar(), features = {};
+    const result = a.read({ features, parameters: [a.bool('Wear/Hat'), a.bool('Unused')],
+      animator: [{ m_Name: 'Wear/Hat', m_Type: 4 }, { m_Name: 'Internal', m_Type: 4 }],
+      layers: [a.pair('Wear/Hat', ...hatClips(a))] });
+    expect(features.menu).toMatchObject([{ name: 'Hat', parameter: 'Wear/Hat', folders: ['Wear'] }]);
+    expect(result.toggles[0].on[0]).toEqual({ target: 'Hat', property: 'm_IsActive', value: 1 });
+  });
+
+  test('restores a missing parameter from its controller default, not a built-in gesture input', () => {
+    const a = avatar(), features = {};
+    a.read({ features, controls: [a.toggle('Hat', 'hat'), a.toggle('Pose', 'GestureLeft')],
+      animator: [{ m_Name: 'hat', m_Type: 4, m_DefaultBool: 1 }, { m_Name: 'GestureLeft', m_Type: 3 }],
+      layers: [a.pair('hat', ...hatClips(a))] });
+    expect(features.parameters).toEqual([{ name: 'hat', type: 'bool', default: 1, synced: true, saved: false }]);
+  });
+
+  test('a live 1D tree recovers a radial dial or its missing float without flattening the motion', () => {
+    const a = avatar(), name = 'Eyes/Hue';
+    const tree = a.add(206, { m_BlendType: 0, m_BlendParameter: name, m_Childs: hatClips(a).map((m_Motion, m_Threshold) => ({ m_Motion, m_Threshold })) });
+    const common = { layers: [a.layer([a.state(tree)])], animator: [{ m_Name: name, m_Type: 1, m_DefaultFloat: 0.4 }] };
+    const menu = {}, params = {};
+    a.read({ ...common, features: menu, parameters: [{ name, valueType: 1 }] });
+    expect(menu.menu).toMatchObject([{ name: 'Hue', folders: ['Eyes'], type: 'slider', sub: [name] }]);
+    a.read({ ...common, features: params, controls: [{ type: 203, name: 'Hue', subParameters: [{ name }] }] });
+    expect(params.parameters).toMatchObject([{ name, type: 'float', default: 0.4 }]);
+  });
+
   const rejected = {
     'controls-missing-value': a => [a.pair('hat', undefined, hatClips(a)[1])],
     'controls-unsupported-curve': a => [a.pair('hat', hatClips(a)[0], a.clip(curve('Hat', 'm_LocalScale.x', 1, 4)))],

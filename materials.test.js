@@ -53,6 +53,40 @@ describe('a shader that is not there', () => {
     expect(matchMaterial(material({ colors: { _EmissionColor: [1, 1, 1] }, keywords: ['_EMISSION'] })).effects).toEqual([]);
   });
 
+  it("keeps a glow that follows AudioLink as lilToon saved it, without what else reacted to the sound", () => {
+    const { settings, effects } = matchMaterial(material({
+      textures: { _EmissionMap: picture('c'), _AudioLinkMask: picture('e') },
+      floats: { _UseAudioLink: 1, _UseEmission: 1, _AudioLink2Emission: 1, _AudioLink2Vertex: 1, _AudioLinkVertexUVMode: 1, _AudioLinkUVMode: 3, _UseEmission2nd: 0 },
+      colors: { _EmissionColor: [1, 1, 1], _Emission2ndColor: [1, 0, 0], _AudioLinkUVParams: [0.5, 0, 0, 0.375], _AudioLinkDefaultValue: [0, 0, 2, 0.75] },
+    }));
+    expect(effects).toEqual(['AudioLink glow']);
+    expect(settings.floats).toMatchObject({ _UseAudioLink: 1, _UseEmission: 1, _AudioLink2Emission: 1, _AudioLinkUVMode: 3 });
+    expect(settings.colors).toMatchObject({ _EmissionColor: [1, 1, 1, 1], _AudioLinkUVParams: [0.5, 0, 0, 0.375], _AudioLinkDefaultValue: [0, 0, 2, 0.75] });
+    expect(settings.textures._AudioLinkMask.guid).toBe(picture('e'));
+    for (const name of ['_AudioLink2Vertex', '_AudioLinkVertexUVMode', '_UseEmission2nd']) expect(settings.floats[name]).toBeUndefined();
+    expect(settings.colors._Emission2ndColor).toBeUndefined();
+  });
+
+  it('glows steadily without AudioLink when the material does not say otherwise', () => {
+    const { settings } = matchMaterial(material({
+      floats: { _UseAudioLink: 1, _UseEmission2nd: 1, _AudioLink2Emission2nd: 1 },
+      colors: { _Emission2ndColor: [0, 1, 0] },
+    }));
+    expect(settings.floats).toMatchObject({ _UseEmission2nd: 1, _AudioLink2Emission2nd: 1 });
+    expect(settings.colors._AudioLinkDefaultValue).toEqual([1, 0, 2, 0.75]);
+  });
+
+  it('keeps an ordinary glow when AudioLink is not switched on for it', () => {
+    const { settings, effects } = matchMaterial(material({
+      textures: { _EmissionMap: picture('c') },
+      floats: { _UseAudioLink: 0, _UseEmission: 1, _AudioLink2Emission: 1 },
+      colors: { _EmissionColor: [0, 0, 1] },
+    }));
+    expect(effects).toEqual(['glow']);
+    expect(settings.floats._UseAudioLink).toBeUndefined();
+    expect(settings.colors._EmissionColor).toEqual([0, 0, 1, 1]);
+  });
+
   it('cuts out or sees through only when the material says so', () => {
     const shader = (options) => matchMaterial(material(options)).settings.guid;
     expect(shader({ tags: { RenderType: 'TransparentCutout' } })).toBe(CUTOUT);

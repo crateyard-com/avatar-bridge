@@ -64,8 +64,15 @@ function override(data, path, value, reference) {
  * names maps the GUID of a script file to its name. models are the GUIDs of the model files in the archive, so parts of clothing
  * with a file of its own can be named, as `@id:<guid>/<fileID>`.
  */
-export function createReader(files, { names: scriptNames, models = [] } = {}) {
+export function createReader(files, { names: scriptNames, models = [], paths } = {}) {
   const modelFiles = new Set(models);
+  // Only resolve against this archive. Two different assets with the same
+  // saved path are ambiguous, even when one happens to come first.
+  const byPath = new Map();
+  if (paths) for (const [guid, path] of paths) {
+    const key = path.replaceAll('\\', '/').toLowerCase();
+    byPath.set(key, byPath.has(key) ? null : guid);
+  }
   const cache = new Map();
   let remaining = 32 * 1024 * 1024, objects = 50000;
   function index(guid, warn) {
@@ -170,9 +177,11 @@ export function createReader(files, { names: scriptNames, models = [] } = {}) {
     if (descriptors.length > 1) warn('reader-multiple-avatars');
     else if (![...warnings].some(code => ['reader-limit', 'reader-duplicate-id', 'reader-invalid-object', 'reader-repeated-prefab'].includes(code))) {
       result.dynamics = readDynamics(ctx);
-      result.controls = readControls(ctx);
-      const features = readFeatures(ctx);
+      const replacements = new Set();
+      const features = readFeatures({ ...ctx, paths, byPath, replacements });
+      if (replacements.size) result.replacements = [...replacements];
       readModular({ ...ctx, visited, bones: BONES }, features);
+      result.controls = readControls(ctx, features);
       if (features && Object.values(features).some(value => Array.isArray(value) && value.length)) result.features = features;
     }
     const scripts = readScripts({ components, resolve, warn, names: scriptNames, unsupported: result.features?.unsupported, platforms });
@@ -181,4 +190,4 @@ export function createReader(files, { names: scriptNames, models = [] } = {}) {
   };
 }
 
-export const readAvatar = ({ files, names, models, ...selection }) => createReader(files, { names, models })(selection);
+export const readAvatar = ({ files, names, models, paths, ...selection }) => createReader(files, { names, models, paths })(selection);

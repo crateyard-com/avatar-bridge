@@ -3,6 +3,9 @@
  * settings describe. Shaders share many names for the same thing. A material also keeps the settings of shaders it had before, so
  * an effect only counts with proof that it is in use: a picture of its own, a switch that is on, or a colour that is not the one
  * Unity fills in.
+ *
+ * AudioLink is rebuilt only for materials saved in lilToon's own words, such as those of shaders made from lilToon. Other shaders
+ * name and read these settings in their own ways, so their glow stays an ordinary one.
  */
 
 const NUMBER = '(-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)';
@@ -55,6 +58,12 @@ const LIL = {
 /** The one that cuts holes, for a solid one. Whether a picture has holes is only known once the avatar is read. */
 export const CUTOUT_OF = { [LIL.solid]: LIL.cutout, [LIL.solidOutline]: LIL.cutoutOutline };
 const MOST_OUTLINE = 0.5;
+/** lilToon's glows. The second one has the same settings with this ending. */
+const GLOWS = ['', '2nd'];
+// What reacts to sound apart from the glow, such as moving the surface or showing other pictures, stays off.
+const SOUND = /^_(UseAudioLink$|AudioLink(?!2|Vertex)|AudioLink2Emission)/;
+// lilToon's strength, blink strength, blink speed and blink threshold in a world without AudioLink: a steady, ordinary glow.
+const STEADY = [1, 0, 2, 0.75];
 
 const clamp = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value));
 const isBlack = (color) => !color || color.slice(0, 3).every((part) => part <= 0.001);
@@ -110,7 +119,24 @@ export function matchMaterial(matText) {
   // Unity gives every material a black glow, and some shaders a white one. White lights up everything without a picture that says where.
   const glow = color('_EmissionColor', '_Emissive_Color'), glows = picture('_EmissionMap', '_Emissive_Tex'), strength = number('_EmissionStrength') ?? 1;
   const isOn = number('_EnableEmission') !== 0 && strength > 0;
-  if (glow && !isBlack(glow) && isOn && (glows || (words.has('_EMISSION') && glow.slice(0, 3).some((part) => part < 0.99)))) use('glow', () => {
+  // Only switches that are on count, so all of them have to be: AudioLink, the glow, and the glow following the sound.
+  const heard = number('_UseAudioLink') === 1 && GLOWS.some((end) => number(`_UseEmission${end}`) === 1
+    && number(`_AudioLink2Emission${end}`) === 1 && !isBlack(color(`_Emission${end}Color`)));
+  if (heard) use('AudioLink glow', () => {
+    const shown = GLOWS.filter((end) => number(`_UseEmission${end}`) === 1);
+    const ownGlow = shown.map((end) => new RegExp(end ? '^_(UseEmission2nd$|Emission2nd)' : '^_(UseEmission$|Emission(?!2nd))'));
+    const keep = (from, to) => {
+      for (const [name, value] of Object.entries(from)) {
+        if (SOUND.test(name) || ownGlow.some((pattern) => pattern.test(name))) to[name] = value;
+      }
+    };
+    keep(saved, floats);
+    keep(ints, floats);
+    keep(savedColors, colors);
+    keep(Object.fromEntries(Object.entries(savedTextures).filter(([, found]) => found.guid)), textures);
+    colors._AudioLinkDefaultValue ??= STEADY;
+  });
+  else if (glow && !isBlack(glow) && isOn && (glows || (words.has('_EMISSION') && glow.slice(0, 3).some((part) => part < 0.99)))) use('glow', () => {
     floats._UseEmission = 1;
     colors._EmissionColor = [...glow.slice(0, 3).map((part) => part * Math.min(strength, 10)), 1];
     if (glows) textures._EmissionMap = glows;

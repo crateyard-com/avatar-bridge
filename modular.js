@@ -18,8 +18,15 @@ const SCRIPTS = new Map(Object.entries({
   '2db441f589c3407bb6fb5f02ff8ab541': 'ShapeChanger', '934543afe4744213b5621aa13a67e3b4': 'SyncParameterSequence', '89c938d7d8a741df99f2eda501b3a6fe': 'VRChatSettings',
   '33dac8cfeaeb4c399ddd90597f849f70': 'VisibleHeadAccessory', '0e2d9f1d69e34b92a96e6cc162770fad': 'WorldFixedObject', 'e113c01563a14226b5e863befe6fe769': 'WorldScaleObject',
 }));
-/** The Modular Avatar component a script is, by its GUID. */
-export const modularScript = guid => SCRIPTS.get(guid);
+// Repackaged scripts can lose their GUID. Only trust a fully qualified Unity
+// class identifier in the original namespace, never a filename or field alone.
+const classes = new Map([...SCRIPTS.values()].map(kind => [`ModularAvatar${kind}`, kind]));
+export function modularScript(data) {
+  const known = SCRIPTS.get(data.m_Script?.guid);
+  if (known) return known;
+  const match = /^nadena\.dev\.modular-avatar\.core::nadena\.dev\.modular_avatar\.core\.(\w+)$/.exec(data.m_EditorClassIdentifier);
+  return match && classes.get(match[1]);
+}
 
 // Read together with the ones they belong to, or only of use inside the editor.
 const QUIET = new Set(['MenuGroup', 'MenuInstallTarget', 'Parameters', 'MenuItem', 'MenuInstaller', 'ConvertConstraints', 'SyncParameterSequence', 'OutfitRoot', 'MeshSettings', 'VRChatSettings']);
@@ -36,7 +43,10 @@ const linked = ref => ref?.fileID && ref.fileID !== '0';
 const leaf = path => path.split('/').at(-1);
 
 export function readModular({ components, visited, target, warn, bones }, result) {
-  const found = components.flatMap(doc => SCRIPTS.has(doc.data.m_Script?.guid) ? [{ doc, data: doc.data, kind: SCRIPTS.get(doc.data.m_Script.guid) }] : []);
+  const found = components.flatMap(doc => {
+    const kind = modularScript(doc.data);
+    return kind ? [{ doc, data: doc.data, kind }] : [];
+  });
   if (!found.length) return;
   const { nodes, nodeOf } = readTree(visited), order = new Map(nodes.map((node, at) => [node, at]));
   for (const part of found) {
@@ -181,7 +191,7 @@ export function readModular({ components, visited, target, warn, bones }, result
 
   // ── Clothes and animations ──
   const bone = index => bones[index] ?? '';
-  Object.assign(result, { scales: [], blockers: [], headVisible: [] });
+  Object.assign(result, { scales: [], blockers: [], headVisible: result.headVisible ?? [] });
   for (const part of placed) {
     const { data, kind, owner, node } = part;
     if (reactive.has(kind) || QUIET.has(kind)) continue;
@@ -225,7 +235,7 @@ export function readModular({ components, visited, target, warn, bones }, result
     } else if (kind === 'PBBlocker') {
       if (owner) result.blockers.push(owner);
     } else if (kind === 'VisibleHeadAccessory') {
-      if (owner) result.headVisible.push(owner);
+      if (owner && !result.headVisible.includes(owner)) result.headVisible.push(owner);
     } else report(part, `feature-${kind.replace(/([a-z\d])([A-Z])/g, '$1-$2').toLowerCase()}`);
   }
   // Lower numbers go first. The avatar's own controller has number 0 and goes before others with that number.

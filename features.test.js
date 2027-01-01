@@ -76,7 +76,6 @@ exclusiveTag: hats, heads
     const show = [rid(1), 'ObjectToggleAction', 'obj: {fileID: 11}'];
     for (const [code, ids, extra, option] of [
       ['action-material-property', [rid(1), rid(2)], [[rid(2), 'MaterialPropertyAction', 'propertyName: _Scale']], ''],
-      ['option-platform-only', [rid(2)], [[rid(2), 'ObjectToggleAction', 'obj: {fileID: 11}\ndesktopActive: 1']], ''],
       ['missing-target', [rid(1), rid(2)], [[rid(2), 'ScaleAction', 'obj: {fileID: 999}\nscale: 2']], ''],
       ['option-security', [rid(1)], [], 'securityEnabled: 1'],
     ]) {
@@ -84,6 +83,43 @@ exclusiveTag: hats, heads
       expect(features.toggles).toEqual([]);
       expect(features.unsupported).toEqual([{ code, feature: 'Toggle', owner: 'Outfit', name: 'Hat' }]);
     }
+  });
+
+  test('keeps mutually exclusive platform writes on the same switch', () => {
+    const { features } = read(feature(100, 'Toggle', toggle('Hat', [rid(1), rid(2)]), [
+      [rid(1), 'ObjectToggleAction', 'obj: {fileID: 11}\ndesktopActive: 1'],
+      [rid(2), 'ScaleAction', 'obj: {fileID: 12}\nscale: 2\nandroidActive: 1'],
+    ]));
+    expect(features.toggles[0].actions).toMatchObject([{ target: 'Hat', platform: 'pc' }, { target: 'Coat', platform: 'quest' }]);
+  });
+
+  test('a local scalar material action retains zero and its renderer', () => {
+    const { features } = read(feature(100, 'Toggle', toggle('Glow', [rid(1)]), [
+      [rid(1), 'MaterialPropertyAction', 'propertyName: _EmissionStrength\npropertyValue: 0\nrenderer: {fileID: 22}\nlocalOnly: 1'],
+    ]));
+    expect(features.toggles[0].actions).toEqual([{ type: 'materialFloat', renderer: 'Coat', property: '_EmissionStrength', value: 0, audience: 'local' }]);
+  });
+
+  test('separate local actions keep the remote and first person objects independent', () => {
+    const { features } = read(feature(100, 'Toggle', toggle('Prop', [rid(1)], `separateLocal: 1
+localState:
+  actions:
+  - rid: ${rid(2)}`), [
+      [rid(1), 'ObjectToggleAction', 'obj: {fileID: 11}'],
+      [rid(2), 'ObjectToggleAction', 'obj: {fileID: 12}'],
+    ]));
+    expect(features.toggles[0].actions).toMatchObject([{ target: 'Hat', audience: 'remote' }, { target: 'Coat', audience: 'local' }]);
+  });
+
+  test('relinks only an unambiguous matching controller path, with the original GUID taking priority', () => {
+    const path = 'Assets/VRLabs/Marker/Pen.controller';
+    const files = new Map([[root, scene + feature(100, 'FullController', `controller:\n  id: ${fx}|${path}`)]]);
+    const resolve = entries => readAvatar({ files, root, model, paths: new Map(entries) });
+    const used = result => result.features.controllers[0].controllers[0].ref.guid;
+    expect(used(resolve([[clip, path]]))).toBe(clip);
+    expect(used(resolve([[clip, path], [fx, 'Assets/Moved.controller']]))).toBe(fx);
+    expect(used(resolve([[clip, path], [mat, path]]))).toBe(fx);
+    expect(resolve([]).replacements).toEqual(['marker']);
   });
 
   test('reads an older save with numbered references and a mode-less flip', () => {
@@ -120,7 +156,7 @@ exclusiveTag: hats, heads
     expect(features.links).toMatchObject([{ prop: 'Hat', targets: [{ bone: 'Head', to: '', path: '' }], recursive: null, align: null, keepOffsets: 'no' }]);
   });
 
-  test('keeps readable hand sign rows and reports the others', () => {
+  test('keeps blinking overrides on just the hand sign that requests them', () => {
     const row = (hand, sign, comboSign, extra = '') => `- hand: ${hand}
   sign: ${sign}
   comboSign: ${comboSign}
@@ -133,11 +169,12 @@ ${extra}`;
     const { features } = read(feature(100, 'GestureDriver', `gestures:
 ${row(3, 1, 4, '  enableWeight: 1\n')}${row(2, 2, 0, '  disableBlinking: 1\n')}`,
       [[rid(1), 'BlendShapeAction', 'blendShape: Smile\nblendShapeValue: 100\nrenderer: {fileID: 0}\nallRenderers: 1']]));
-    expect(features.gestures).toEqual([{
+    expect(features.gestures[0]).toEqual({
       owner: 'Outfit', hand: 'combo', sign: 'fist', sign2: 'peace', weight: true, exclusive: ['mouth'], transition: 0.1,
       actions: [{ type: 'blendShape', renderer: null, shape: 'Smile', value: 100 }],
-    }]);
-    expect(features.unsupported).toEqual([{ code: 'option-disable-blinking', feature: 'GestureDriver', owner: 'Outfit', name: 'right open' }]);
+    });
+    expect(features.gestures[1]).toMatchObject({ hand: 'right', sign: 'open', disableBlinking: true });
+    expect(features.unsupported).toEqual([]);
   });
 
   test('reads clothing links and a full controller, and lists features it cannot copy', () => {
@@ -183,6 +220,7 @@ rewriteBindings:
       owner: 'Outfit', root: 'Outfit', controllers: [{ ref: { guid: fx, fileID: '9100000' }, layer: 'FX' }],
       menus: [], parameters: [], globalParameters: ['Lamp'], bindingRewrites: [{ from: 'Old/', to: '', delete: false }],
     }]);
-    expect(features.unsupported).toEqual([{ code: 'feature-show-in-first-person', feature: 'ShowInFirstPerson', owner: 'Outfit' }]);
+    expect(features.headVisible).toEqual(['Outfit']);
+    expect(features.unsupported).toEqual([]);
   });
 });

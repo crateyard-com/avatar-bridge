@@ -59,6 +59,10 @@ A reaction is a finished table: `states` has one entry for every combination of 
 
 Clothes often have a model file of their own. Give `createReader(files, { models })` the GUIDs of all model files in the archive. Parts of those are then named `@id:<guid>/<fileID>`.
 
+Pass `paths` as a map of GUID to archive name to reconnect a missing main asset by its exact saved path. The original ID wins. Ambiguous paths and sub-assets are never guessed. `replacements` identifies missing marker or locomotion controllers for the importer to rebuild. A saved menu or parameter file and a working FX controller can supply the missing half of a switch or radial control in `features.menu` or `features.parameters`. Keep the original FX layer.
+
+Actions can specify `platform` (`pc` or `quest`) and `audience` (`local` or `remote`). Keep the parameter order identical on both platforms and use the viewer's `IsLocal` flag for audience changes. A `materialFloat` action animates `property` to `value` on `renderer`, or all matching renderers if omitted.
+
 ## Scripts that are not supported yet
 
 ```js

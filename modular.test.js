@@ -139,6 +139,17 @@ test('a material swap is a choice for every part that wears the material, or onl
   expect(always.states).toMatchObject([{ when: [], start: true, actions: [{ type: 'swap', target: 'Coat', material: { guid: green } }] }]);
 });
 
+test('a changed GUID needs the exact serialized component identity to recover a bone scale', () => {
+  const scene = object(1, 'Avatar', 0, [2]) + object(2, 'Sleeve', 1)
+    + part('scale', 2, '  m_EditorClassIdentifier: nadena.dev.modular-avatar.core::nadena.dev.modular_avatar.core.ModularAvatarScaleAdjuster\n  m_Scale: {x: 1.2, y: 1, z: 0.8}\n').replace(SCRIPT.scale, shared);
+  const recovered = read(scene);
+  expect(recovered.features.scales).toEqual([{ target: 'Sleeve', x: 1.2, y: 1, z: 0.8 }]);
+  expect(recovered.scripts).toBeUndefined();
+  const unrelated = read(scene.replace('nadena.dev.modular-avatar.core::', 'Other::'));
+  expect(unrelated.features).toBeUndefined();
+  expect(unrelated.scripts[0].id).toBe(`${shared}:11500000`);
+});
+
 test('merged motions go below added controllers, and bone sizes, blockers and head parts are named', () => {
   const { features } = read(object(1, 'Avatar', 0, [2, 3]) + object(2, 'Hat', 1) + object(3, 'Coat_Arm', 1)
     + part('animator', 2, `  animator: {fileID: 9100000, guid: ${shared}, type: 2}\n  layerType: 5\n  pathMode: 0\n  layerPriority: -5\n`)

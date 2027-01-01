@@ -109,7 +109,7 @@ export function readScripts({ components, resolve, warn, names, unsupported = []
     if (guid === PLATFORM_REMOVER && platforms && !platforms.rest.has(doc)) continue;
     // Settings saved by kind: { type: { class, ns, asm }, data }.
     const saved = doc.data.references, parts = (Array.isArray(saved?.RefIds) ? saved.RefIds : Object.values(saved ?? {})).filter(part => word(part?.type?.class));
-    const read = parts.some(({ type }) => type.asm === 'VRCFury'), modular = modularScript(guid);
+    const read = parts.some(({ type }) => type.asm === 'VRCFury'), modular = modularScript(doc.data);
     if (modular) {
       const script = reasons.has(modular) && entry(`ModularAvatar:${modular}`, modular, 'ModularAvatar');
       if (!script) continue;

@@ -15,6 +15,7 @@ export const BONES = ('Hips LeftUpperLeg RightUpperLeg LeftLowerLeg RightLowerLe
   ' UpperChest').split(' ');
 // The main object of an asset file has a fixed ID, used when only the GUID was saved.
 const MAIN_ID = { clip: '7400000', material: '2100000', controller: '9100000', data: '11400000' };
+const EXTENSIONS = { clip: 'anim', material: 'mat', controller: 'controller', data: 'asset' };
 
 const list = value => Array.isArray(value) ? value : [];
 const filled = value => Array.isArray(value) ? value.length > 0 : !!value && value !== '0';
@@ -36,7 +37,7 @@ function references(data) {
 
 const pointer = entry => String(entry?.rid ?? entry?.id);
 
-export function readFeatures({ components, target, warn }) {
+export function readFeatures({ components, target, warn, paths, byPath, replacements }) {
   const result = { version: 1, toggles: [], gestures: [], links: [], controllers: [], unsupported: [] };
   let budget = 4096;
 
@@ -49,12 +50,25 @@ export function readFeatures({ components, target, warn }) {
     if (filled(data.somethingIsBroken)) report('broken-save', 'Component');
 
     const need = ref => target(doc, ref) || stop('missing-target');
+    const replace = new Map();
     // An asset is saved as a plain reference, or wrapped with its GUID and path.
     const asset = (saved, kind) => {
       const ref = saved?.objRef?.fileID && saved.objRef.fileID !== '0' ? saved.objRef : saved;
-      if (ref?.fileID && ref.fileID !== '0') return { guid: ref.guid || doc.guid, fileID: ref.fileID };
-      const guid = /^[a-f\d]{32}(?=\||$)/.exec(saved?.id ?? '')?.[0];
-      return guid ? { guid, fileID: MAIN_ID[kind] } : null;
+      const direct = filled(ref?.fileID);
+      const [id, path] = typeof saved?.id === 'string' ? saved.id.split('|', 2) : [];
+      const guid = direct ? ref.guid || doc.guid : /^[a-f\d]{32}$/.test(id) && id;
+      if (paths && path && !paths.has(guid)) {
+        const key = path.replaceAll('\\', '/').toLowerCase();
+        const match = byPath.get(key);
+        const fileID = direct ? ref.fileID : MAIN_ID[kind];
+        // Sub-asset IDs are local to their original file; a path only proves the main asset.
+        if (match && fileID === MAIN_ID[kind] && key.endsWith(`.${EXTENSIONS[kind]}`)) return { guid: match, fileID };
+        if (kind === 'controller' && guid && !byPath.has(key) && key.endsWith('.controller')) {
+          if (/(?:^|\/)vrlabs\/(?:avatars\/)?marker(?:\/|[ ._-])/.test(key)) replace.set(guid, 'marker');
+          if (/(?:^|\/)go[ _-]?go[ _-]?loco(?:\/|[ ._-])/.test(key)) replace.set(guid, 'locomotion');
+        }
+      }
+      return guid ? { guid, fileID: direct ? ref.fileID : MAIN_ID[kind] } : null;
     };
 
     function action(entry) {
@@ -62,8 +76,16 @@ export function readFeatures({ components, target, warn }) {
       const kind = item?.type?.class;
       if (!kind) stop('unreadable-action');
       const saved = item.data ?? {};
-      if (filled(saved.desktopActive) || filled(saved.androidActive)) stop('option-platform-only');
-      if (filled(saved.localOnly) || filled(saved.remoteOnly)) stop('option-local-or-remote-only');
+      const desktop = filled(saved.desktopActive), android = filled(saved.androidActive);
+      const local = filled(saved.localOnly), remote = filled(saved.remoteOnly);
+      if (local && remote) stop('option-local-or-remote-only');
+      const change = readAction(kind, saved);
+      if (desktop !== android) change.platform = desktop ? 'pc' : 'quest';
+      if (local || remote) change.audience = local ? 'local' : 'remote';
+      return change;
+    }
+
+    function readAction(kind, saved) {
       switch (kind) {
         case 'ObjectToggleAction':
           // Saves without a mode predate it, and flip the object's own state.
@@ -77,6 +99,13 @@ export function readFeatures({ components, target, warn }) {
           return { type: 'scale', target: need(saved.obj), scale: Number.isFinite(saved.scale) ? saved.scale : stop('unreadable-action') };
         case 'AnimationClipAction':
           return { type: 'clip', clip: asset(saved.clip, 'clip') ?? stop('missing-asset') };
+        case 'MaterialPropertyAction': {
+          const property = text(saved.propertyName);
+          const value = saved.propertyValue ?? saved.floatValue;
+          if (!/^_[a-zA-Z0-9_]{1,127}$/.test(property) || !Number.isFinite(value)) stop('action-material-property');
+          const renderer = filled(saved.renderer?.fileID) ? saved.renderer : saved.obj;
+          return { type: 'materialFloat', renderer: filled(saved.allRenderers) ? null : need(renderer), property, value };
+        }
         case 'MaterialAction': {
           const renderer = filled(saved.renderer?.fileID) ? saved.renderer : saved.obj;
           const slot = Number.isInteger(saved.materialIndex) && saved.materialIndex >= 0 ? saved.materialIndex : stop('unreadable-action');
@@ -94,7 +123,6 @@ export function readFeatures({ components, target, warn }) {
 
     function toggle(saved) {
       if (filled(saved.securityEnabled)) stop('option-security');
-      if (filled(saved.separateLocal) && anyActions(saved.localState)) stop('option-separate-local');
       if (filled(saved.hasTransition) && anyActions(saved.transitionStateIn, saved.transitionStateOut,
         saved.localTransitionStateIn, saved.localTransitionStateOut)) stop('option-transition');
       if (filled(saved.hasExitTime)) stop('option-run-to-completion');
@@ -109,6 +137,13 @@ export function readFeatures({ components, target, warn }) {
         exclusive: tags(filled(saved.enableExclusiveTag), saved.exclusiveTag), exclusiveOffState: filled(saved.exclusiveOffState),
         parameter: filled(saved.useGlobalParam) && text(saved.globalParam) || null, actions: actions(saved.state),
       };
+      if (filled(saved.separateLocal)) {
+        const local = actions(saved.localState);
+        if ([...local, ...read.actions].some(change => change.audience)) stop('option-separate-local');
+        for (const change of read.actions) change.audience = 'remote';
+        for (const change of local) change.audience = 'local';
+        read.actions.push(...local);
+      }
       if (filled(saved.enableIcon)) report('option-icon', 'Toggle', text(saved.name));
       if (filled(saved.sliderInactiveAtZero) && slider) report('option-slider-passthrough', 'Toggle', text(saved.name));
       result.toggles.push(read);
@@ -122,11 +157,11 @@ export function readFeatures({ components, target, warn }) {
         const name = [hand, sign, sign2].filter(Boolean).join(' ');
         try {
           if (!hand || !sign || (combo && !sign2)) stop('unreadable-feature');
-          if (filled(row.disableBlinking)) stop('option-disable-blinking');
           if (filled(row.enableLockMenuItem)) stop('option-gesture-lock');
           result.gestures.push({
             owner, hand, sign, sign2, weight: filled(row.enableWeight) && (sign === 'fist' || sign2 === 'fist'),
             exclusive: tags(filled(row.enableExclusiveTag), row.exclusiveTag),
+            ...(filled(row.disableBlinking) && { disableBlinking: true }),
             transition: filled(row.customTransitionTime) ? number(row.transitionTime, 0.1) : 0.1,
             actions: actions(row.state),
           });
@@ -190,8 +225,16 @@ export function readFeatures({ components, target, warn }) {
           return [];
         });
       };
-      const controllers = entries(saved.controllers, 'controller', saved.controller, 'controller', { type: 5 })
-        .map(({ item, ref }) => ({ ref, layer: LAYERS[item.type] ?? stop('unreadable-feature') }));
+      const requested = entries(saved.controllers, 'controller', saved.controller, 'controller', { type: 5 });
+      const controllers = [];
+      for (const { item, ref } of requested) {
+        const replacement = replace.get(ref.guid);
+        if (replacement) replacements.add(replacement);
+        else controllers.push({ ref, layer: LAYERS[item.type] ?? stop('unreadable-feature') });
+      }
+      // The replacement brings its own controls. Installing the orphaned
+      // parameters would reserve their names and suppress the replacement.
+      if (requested.length && !controllers.length) return;
       result.controllers.push({
         owner,
         root: filled(saved.rootObjOverride?.fileID) ? need(saved.rootObjOverride) : owner,
@@ -210,7 +253,12 @@ export function readFeatures({ components, target, warn }) {
       });
     }
 
-    const readers = { Toggle: toggle, GestureDriver: gestures, ArmatureLink: armature, BlendShapeLink: blendshapes, FullController: controller };
+    function firstPerson() {
+      if (!owner) stop('missing-target');
+      const visible = result.headVisible ??= [];
+      if (!visible.includes(owner)) visible.push(owner);
+    }
+    const readers = { Toggle: toggle, GestureDriver: gestures, ArmatureLink: armature, BlendShapeLink: blendshapes, FullController: controller, ShowInFirstPerson: firstPerson };
     const features = [...data.content ? [data.content] : [], ...list(data.config?.features)]
       .filter(entry => !['-2', 'undefined'].includes(pointer(entry)));
     if (!features.length) report('unreadable-feature', 'Component');

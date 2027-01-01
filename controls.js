@@ -4,7 +4,7 @@
 
 const FX = 5;
 const SUBMENU = 103, TOGGLE = 102, BUTTON = 101;
-const INT = 0, BOOL = 2;
+const INT = 0, FLOAT = 1, BOOL = 2;
 // Unity animator parameter types.
 const A_FLOAT = 1, A_INT = 3, A_BOOL = 4;
 const MAX = { parameters: 1024, controls: 512, menuDepth: 8, layers: 128, values: 64, objects: 4096, curves: 20000, keys: 1024, work: 2e6 };
@@ -17,10 +17,10 @@ const text = (value, max = 200) => typeof value === 'string' && value.length <= 
 const linked = ref => !!ref?.fileID && ref.fileID !== '0';
 const usable = transitions => (transitions.some(t => t.solo) ? transitions.filter(t => t.solo) : transitions).filter(t => !t.mute);
 
-export function readControls(ctx) {
+export function readControls(ctx, features) {
   const warn = code => ctx.warn(`controls-${code}`);
   try {
-    return read(ctx, warn);
+    return read(ctx, warn, features);
   } catch (error) {
     if (error !== LIMIT) throw error;
     warn('limit');
@@ -28,7 +28,7 @@ export function readControls(ctx) {
   }
 }
 
-function read(ctx, warn) {
+function read(ctx, warn, features) {
   const empty = { parameters: [], toggles: [] };
   const descriptor = ctx.descriptor, data = descriptor?.data;
   if (!data || off(data.customExpressions) || off(data.customizeAnimationLayers)) return empty;
@@ -39,14 +39,9 @@ function read(ctx, warn) {
 
   const menu = linkedDoc(descriptor, data.expressionsMenu, 114);
   const expressionDoc = linkedDoc(descriptor, data.expressionParameters, 114);
-  if (!menu || !expressionDoc) {
-    if (linked(data.expressionsMenu) && !menu) warn('missing-menu');
-    if (linked(data.expressionParameters) && !expressionDoc) warn('missing-parameters');
-    return empty;
-  }
-  const expressions = readParameters(expressionDoc);
-  const candidates = readMenu(menu, expressions, linkedDoc, warn);
-  if (!candidates.length) return empty;
+  if (!menu && linked(data.expressionsMenu)) warn('missing-menu');
+  if (!expressionDoc && linked(data.expressionParameters)) warn('missing-parameters');
+  if (!menu && !expressionDoc) return empty;
 
   const fx = list(data.baseAnimationLayers).find(layer => num(layer?.type) === FX);
   if (!fx || (fx.isDefault && !off(fx.isDefault)) || !linked(fx.animatorController)) return warn('no-fx-controller'), empty;
@@ -55,6 +50,10 @@ function read(ctx, warn) {
   if (controller?.type !== 91) return warn('missing-controller'), empty;
   const animator = readController(controller, linkedDoc);
   if (animator.synced) return warn('synced-layer'), empty;
+  const expressions = expressionDoc ? readParameters(expressionDoc) : inferredParameters(animator);
+  const radials = new Set();
+  const candidates = menu ? readMenu(menu, expressions, linkedDoc, warn, radials) : inferredMenu(expressions, animator);
+  if (!candidates.length && !animator.sliders.size) return empty;
 
   const groups = new Map();
   for (const toggle of candidates) {
@@ -75,6 +74,39 @@ function read(ctx, warn) {
 
   const size = candidates.reduce((sum, toggle) => sum + (accepted.get(toggle.parameter)?.size ?? 0), 0);
   if (size > MAX.objects) throw LIMIT;
+  // The original FX controller is still used. Supply just the absent half
+  // of its UI via the same native menu compiler used for prefab add-ons.
+  if (features && (!menu || !expressionDoc)) {
+    for (const name of animator.sliders) {
+      const info = expressions.get(name);
+      if (info?.type !== FLOAT || animator.parameters.get(name)?.type !== A_FLOAT || animator.driven.has(name)) continue;
+      if (menu) {
+        if (!radials.has(name)) continue;
+        const parameters = features.parameters ??= [];
+        if (!parameters.some(item => item.name === name)) parameters.push({ name, type: 'float', default: info.defaultValue, saved: false, synced: true });
+      } else {
+        const folders = name.split('/').filter(Boolean), label = folders.pop();
+        if (!label || folders.length > MAX.menuDepth) continue;
+        const items = features.menu ??= [];
+        if (!items.some(item => item.sub?.includes(name))) items.push({ name: label, folders, type: 'slider', parameter: '', value: 0, sub: [name], labels: [] });
+      }
+    }
+  }
+  if (features && accepted.size && !menu) {
+    const items = features.menu ??= [];
+    for (const { name, parameter, value, menu: folders } of candidates) {
+      if (!accepted.has(parameter) || items.some(item => item.parameter === parameter && item.value === value)) continue;
+      items.push({ name, parameter, value, folders, type: 'toggle', sub: [], labels: [] });
+    }
+  }
+  if (features && accepted.size && !expressionDoc) {
+    const parameters = features.parameters ??= [];
+    for (const name of accepted.keys()) {
+      if (parameters.some(item => item.name === name)) continue;
+      const { type, defaultValue } = expressions.get(name);
+      parameters.push({ name, type: type === BOOL ? 'bool' : 'int', default: defaultValue, saved: false, synced: true });
+    }
+  }
   const writesFor = (name, value) => [...accepted.get(name).values()].flatMap(({ target, property, values }) =>
     values.has(value) ? [{ target, property, value: values.get(value) }] : []);
   return {
@@ -83,6 +115,49 @@ function read(ctx, warn) {
     toggles: candidates.filter(toggle => accepted.has(toggle.parameter)).map(toggle =>
       ({ ...toggle, on: writesFor(toggle.parameter, toggle.value), off: writesFor(toggle.parameter, 0) })),
   };
+}
+
+// A missing declaration can only be replaced for a switch that the actual
+// menu asks for. Never turn VRChat inputs or driver outputs into user controls.
+function inferredParameters(animator) {
+  const found = new Map();
+  for (const [name, { type, initial }] of animator.parameters) {
+    if (type !== A_BOOL && type !== A_INT && type !== A_FLOAT) continue;
+    if (/^(?:IsLocal|Viseme|Voice|Gesture(?:Left|Right)(?:Weight)?|Velocity[XYZ]|VelocityMagnitude|AngularY|Upright|Grounded|Seated|AFK|TrackingType|VRMode|MuteSelf|InStation|Earmuffs|IsOnFriendsList|AvatarVersion|VRCEmote|VRCFaceBlendH|VRCFaceBlendV|ScaleModified|IsAnimatorEnabled|PreviewMode|AnimatorTrackingControl)$/.test(name)) continue;
+    if (initial < 0 || initial > (type === A_INT ? 255 : 1) || (type !== A_FLOAT && !Number.isInteger(initial))) continue;
+    let kind = INT;
+    if (type === A_BOOL) kind = BOOL;
+    else if (type === A_FLOAT) kind = FLOAT;
+    found.set(name, { type: kind, defaultValue: initial, saved: false, synced: true });
+  }
+  return found;
+}
+
+function inferredMenu(expressions, animator) {
+  const choices = new Map();
+  for (const layer of animator.layers) {
+    for (const change of [...layer.entry, ...layer.any, ...[...layer.states.values()].flatMap(state => state.transitions)]) {
+      if (change.mute) continue;
+      for (const { parameter, mode, threshold } of change.conditions) {
+        if (mode !== 6 || !Number.isInteger(threshold) || threshold < 1 || threshold > 255) continue;
+        if (!choices.has(parameter)) choices.set(parameter, new Set());
+        choices.get(parameter).add(threshold);
+      }
+    }
+  }
+  const items = [];
+  for (const [parameter, { type }] of expressions) {
+    if (!animator.parameters.has(parameter)) continue;
+    const path = parameter.split('/').filter(Boolean);
+    const name = path.pop();
+    if (!name || path.length > MAX.menuDepth) continue;
+    if (type === BOOL) items.push({ name, parameter, value: 1, menu: path });
+    if (type === INT) for (const value of choices.get(parameter) ?? []) {
+      items.push({ name: `${name} ${value}`, parameter, value, menu: path });
+    }
+    if (items.length > MAX.controls) throw LIMIT;
+  }
+  return items;
 }
 
 function readParameters(doc) {
@@ -101,7 +176,7 @@ function readParameters(doc) {
 }
 
 // Toggles in menu order, one per parameter and value however often the menus repeat it.
-function readMenu(root, expressions, linkedDoc, warn) {
+function readMenu(root, expressions, linkedDoc, warn, radials) {
   const toggles = [], seen = new Set(), open = new Set();
   let budget = MAX.controls;
   const walk = (doc, path) => {
@@ -117,6 +192,7 @@ function readMenu(root, expressions, linkedDoc, warn) {
         else if (linked(control.subMenu)) warn('missing-menu');
         continue;
       }
+      if (type === 203) radials.add(text(control.subParameters?.[0]?.name));
       if (type !== TOGGLE) { warn(type === BUTTON ? 'button' : 'puppet'); continue; }
       const parameter = text(control.parameter?.name), expression = expressions.get(parameter);
       if (!expression) { warn('unknown-parameter'); continue; }
@@ -136,7 +212,7 @@ function readMenu(root, expressions, linkedDoc, warn) {
 }
 
 function readController(controller, linkedDoc) {
-  const parameters = new Map(), driven = new Set(), clips = new Map();
+  const parameters = new Map(), driven = new Set(), clips = new Map(), sliders = new Set();
   let objects = MAX.objects, curves = MAX.curves;
   const spend = () => { if (--objects < 0) throw LIMIT; };
 
@@ -181,10 +257,19 @@ function readController(controller, linkedDoc) {
     const writes = new Map();
     others.add(tree.data.m_BlendParameter);
     others.add(tree.data.m_BlendParameterY);
-    for (const child of list(tree.data.m_Childs)) {
+    const children = list(tree.data.m_Childs);
+    let radial = num(tree.data.m_BlendType) === 0 && children.length >= 2 && depth < 8;
+    let previous = -Infinity;
+    for (const child of children) {
       others.add(child?.m_DirectBlendParameter);
-      if (depth < 8) for (const [key, write] of readMotion(tree, child?.m_Motion, others, depth + 1).writes) writes.set(key, write);
+      if (depth >= 8) continue;
+      const motion = readMotion(tree, child?.m_Motion, others, depth + 1);
+      const threshold = num(child?.m_Threshold);
+      if (!(threshold >= 0 && threshold <= 1 && threshold > previous) || !linked(child?.m_Motion) || motion.problem === 'missing-motion') radial = false;
+      previous = threshold;
+      for (const [key, write] of motion.writes) writes.set(key, write);
     }
+    if (radial) sliders.add(text(tree.data.m_BlendParameter));
     return { writes, problem: 'blend-tree' };
   }
 
@@ -265,7 +350,7 @@ function readController(controller, linkedDoc) {
   const layers = list(controller.data.m_AnimatorLayers);
   if (layers.length > MAX.layers) throw LIMIT;
   const synced = layers.some(layer => num(layer?.m_SyncedLayerIndex) >= 0);
-  return { parameters, driven, synced, layers: synced ? [] : layers.map(readLayer) };
+  return { parameters, driven, sliders, synced, layers: synced ? [] : layers.map(readLayer) };
 }
 
 // The one value a curve holds, or undefined when it moves.
