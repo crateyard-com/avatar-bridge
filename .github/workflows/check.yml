@@ -10,3 +10,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun test
+      - run: bun run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AvatarBridge
+          path: AvatarBridge.unitypackage
+          if-no-files-found: error

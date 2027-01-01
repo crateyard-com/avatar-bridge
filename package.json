@@ -1,9 +1,13 @@
 {
   "name": "avatar-bridge",
-  "version": "0.3.0",
+  "version": "0.4.0-preview.1",
   "type": "module",
   "exports": "./src/index.js",
   "license": "MIT",
-  "scripts": { "test": "bun test" },
+  "scripts": {
+    "test": "bun test",
+    "package": "bun cli/package.js",
+    "repair": "bun cli/repair.js"
+  },
   "dependencies": { "yaml": "^2.8.2" }
 }
