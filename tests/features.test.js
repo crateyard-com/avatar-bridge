@@ -106,10 +106,22 @@ exclusiveTag: hats, heads
   });
 
   test('a local scalar material action retains zero and its renderer', () => {
-    const { features } = read(feature(100, 'Toggle', toggle('Glow', [rid(1)]), [
-      [rid(1), 'MaterialPropertyAction', 'propertyName: _EmissionStrength\npropertyValue: 0\nrenderer: {fileID: 22}\nlocalOnly: 1'],
-    ]));
-    expect(features.toggles[0].actions).toEqual([{ type: 'materialFloat', renderer: 'Coat', property: '_EmissionStrength', value: 0, audience: 'local' }]);
+    // The first points at the object, the older save at its Renderer.
+    for (const target of ['renderer2: {fileID: 12}\npropertyType: 0', 'renderer: {fileID: 22}']) {
+      const { features } = read(feature(100, 'Toggle', toggle('Glow', [rid(1)]), [
+        [rid(1), 'MaterialPropertyAction', `propertyName: _EmissionStrength\nvalue: 0\n${target}\naffectAllMeshes: 0\nlocalOnly: 1`],
+      ]));
+      expect(features.toggles[0].actions).toEqual([{ type: 'materialFloat', renderer: 'Coat', property: '_EmissionStrength', value: 0, audience: 'local' }]);
+    }
+  });
+
+  test('a material action can cover every mesh, and a colour is not a slider', () => {
+    const action = (type) => [[rid(1), 'MaterialPropertyAction', `propertyName: _Color\nvalue: 1\naffectAllMeshes: 1\npropertyType: ${type}`]];
+    const slider = read(feature(100, 'Toggle', toggle('Glow', [rid(1)]), action(0))).features;
+    expect(slider.toggles[0].actions).toEqual([{ type: 'materialFloat', renderer: null, property: '_Color', value: 1 }]);
+    const colour = read(feature(100, 'Toggle', toggle('Glow', [rid(1)]), action(1))).features;
+    expect(colour.toggles).toEqual([]);
+    expect(colour.unsupported).toMatchObject([{ code: 'action-material-property' }]);
   });
 
   test('separate local actions keep the remote and first person objects independent', () => {

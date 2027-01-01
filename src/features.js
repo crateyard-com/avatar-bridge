@@ -104,10 +104,11 @@ export function readFeatures({ components, target, warn, paths, byPath, replacem
           return { type: 'clip', clip: asset(saved.clip, 'clip') ?? stop('missing-asset') };
         case 'MaterialPropertyAction': {
           const property = text(saved.propertyName);
-          const value = saved.propertyValue ?? saved.floatValue;
-          if (!/^_[a-zA-Z0-9_]{1,127}$/.test(property) || !Number.isFinite(value)) stop('action-material-property');
-          const renderer = filled(saved.renderer?.fileID) ? saved.renderer : saved.obj;
-          return { type: 'materialFloat', renderer: filled(saved.allRenderers) ? null : need(renderer), property, value };
+          // Types 1 to 3 are colours and vectors, which are not one number. Older saves have no type.
+          if (!/^_[a-zA-Z0-9_]{1,127}$/.test(property) || !Number.isFinite(saved.value) || [1, 2, 3].includes(saved.propertyType)) stop('action-material-property');
+          // Older saves point at the Renderer in `renderer`, newer ones at its object in `renderer2`.
+          const renderer = filled(saved.renderer2?.fileID) ? saved.renderer2 : saved.renderer;
+          return { type: 'materialFloat', renderer: filled(saved.affectAllMeshes) ? null : need(renderer), property, value: saved.value };
         }
         case 'MaterialAction': {
           const renderer = filled(saved.renderer?.fileID) ? saved.renderer : saved.obj;
