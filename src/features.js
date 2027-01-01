@@ -14,7 +14,7 @@ export const BONES = ('Hips LeftUpperLeg RightUpperLeg LeftLowerLeg RightLowerLe
     .flatMap(finger => ['Proximal', 'Intermediate', 'Distal'].map(joint => side + finger + joint))).join(' ') +
   ' UpperChest').split(' ');
 // The main object of an asset file has a fixed ID, used when only the GUID was saved.
-const MAIN_ID = { clip: '7400000', material: '2100000', controller: '9100000', data: '11400000' };
+const MAIN_ID = { clip: '7400000', material: '2100000', controller: '9100000', data: '11400000', texture: '2800000' };
 const EXTENSIONS = { clip: 'anim', material: 'mat', controller: 'controller', data: 'asset' };
 
 const list = value => Array.isArray(value) ? value : [];
@@ -62,7 +62,10 @@ export function readFeatures({ components, target, warn, paths, byPath, replacem
         const match = byPath.get(key);
         const fileID = direct ? ref.fileID : MAIN_ID[kind];
         // Sub-asset IDs are local to their original file; a path only proves the main asset.
-        if (match && fileID === MAIN_ID[kind] && key.endsWith(`.${EXTENSIONS[kind]}`)) return { guid: match, fileID };
+        if (match && fileID === MAIN_ID[kind]) {
+          const supported = kind === 'texture' ? /\.(png|jpe?g|tga)$/.test(key) : key.endsWith(`.${EXTENSIONS[kind]}`);
+          if (supported) return { guid: match, fileID };
+        }
         if (kind === 'controller' && guid && !byPath.has(key) && key.endsWith('.controller')) {
           if (/(?:^|\/)vrlabs\/(?:avatars\/)?marker(?:\/|[ ._-])/.test(key)) replace.set(guid, 'marker');
           if (/(?:^|\/)go[ _-]?go[ _-]?loco(?:\/|[ ._-])/.test(key)) replace.set(guid, 'locomotion');
@@ -144,7 +147,11 @@ export function readFeatures({ components, target, warn, paths, byPath, replacem
         for (const change of local) change.audience = 'local';
         read.actions.push(...local);
       }
-      if (filled(saved.enableIcon)) report('option-icon', 'Toggle', text(saved.name));
+      if (filled(saved.enableIcon)) {
+        const icon = asset(saved.icon, 'texture');
+        if (icon) read.icon = icon;
+        else if (saved.icon?.id) report('option-icon', 'Toggle', text(saved.name));
+      }
       if (filled(saved.sliderInactiveAtZero) && slider) report('option-slider-passthrough', 'Toggle', text(saved.name));
       result.toggles.push(read);
     }

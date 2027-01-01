@@ -143,10 +143,13 @@ export function readModular({ components, visited, target, warn, bones }, result
   }
 
   let budget = MAX_ITEMS;
+  // folders are the submenus on the way, each with its name and the picture it has in the menu.
   const contents = (node, folders, into, seen) => {
-    const source = node.children;
-    for (const child of source) add(child, folders, into, seen);
+    for (const child of node.children) add(child, folders, into, seen);
   };
+  const names = folders => folders.map(folder => folder.name);
+  const pictures = folders => folders.some(({ icon }) => icon) && { folderIcons: folders.map(({ icon }) => icon) };
+  const menuOf = (ref, folders, into) => ({ ref, prefix: names(folders).join('/'), into, ...pictures(folders) });
   // A setting can point at another object whose children it shows.
   const childrenOf = (part, ref) => (linked(ref) && nodeOf(part.doc.guid, ref.fileID)) || part.node;
   function install(node, folders, into, seen) {
@@ -154,7 +157,7 @@ export function readModular({ components, visited, target, warn, bones }, result
     if (items.has(node)) return add(node, folders, into, seen);
     if (group) return contents(childrenOf(group, group.data.targetObject), folders, into, seen);
     const ref = installer && asset(installer, installer.data.menuToAppend);
-    if (ref) result.controllers.push({ ...bundle(installer), menus: [{ ref, prefix: folders.join('/'), into }] });
+    if (ref) result.controllers.push({ ...bundle(installer), menus: [menuOf(ref, folders, into)] });
   }
   function add(node, folders, into, seen) {
     if (seen.has(node) || --budget < 0) return;
@@ -166,16 +169,18 @@ export function readModular({ components, visited, target, warn, bones }, result
     }
     if (!item?.type) return;
     const { part, type, control, name } = item;
+    const icon = asset(part, control.icon);
     if (type === 'submenu') {
-      if (on(part.data.MenuSource)) return contents(childrenOf(part, part.data.menuSource_otherObjectChildren), [...folders, name], into, inside);
+      const inner = [...folders, { name, icon }];
+      if (on(part.data.MenuSource)) return contents(childrenOf(part, part.data.menuSource_otherObjectChildren), inner, into, inside);
       const ref = asset(part, control.subMenu);
-      if (ref) result.controllers.push({ ...bundle(part), menus: [{ ref, prefix: [...folders, name].join('/'), into }] });
+      if (ref) result.controllers.push({ ...bundle(part), menus: [menuOf(ref, inner, into)] });
       return;
     }
     const sub = type === 'toggle' || type === 'button' ? [] : list(control.subParameters).map(entry => text(entry?.name) && parameter(node, text(entry.name)));
     for (const own of sub) if (own && !own.declared) remember({ name: own.name, type: 'float', synced: on(part.data.isSynced ?? 1), saved: on(part.data.isSaved ?? 1) });
     // A switch that nothing uses does nothing in the editor either, but its parameter may work an animation.
-    result.menu.push({ folders, into, name, type, parameter: item.parameter?.name ?? '', value: item.value, sub: sub.map(own => own?.name ?? ''), labels: list(control.labels).map(label => text(label?.name)) });
+    result.menu.push({ folders: names(folders), ...pictures(folders), ...icon && { icon }, into, name, type, parameter: item.parameter?.name ?? '', value: item.value, sub: sub.map(own => own?.name ?? ''), labels: list(control.labels).map(label => text(label?.name)) });
   }
   const bundle = part => ({
     owner: part.owner, root: part.owner, controllers: [], menus: [], parameters: [], renames: renames(part.node), globalParameters: [], bindingRewrites: [],

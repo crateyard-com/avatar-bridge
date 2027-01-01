@@ -72,6 +72,18 @@ exclusiveTag: hats, heads
     }]);
   });
 
+  test('reads the picture of a toggle from both saved forms, and names one it cannot find', () => {
+    const show = [rid(1), 'ObjectToggleAction', 'obj: {fileID: 11}'], png = '4'.repeat(32);
+    for (const icon of [`  fileID: 2800000\n  guid: ${png}\n  type: 3`, `  id: ${png}|Assets/Hat.png\n  objRef: {fileID: 0}`]) {
+      const { features } = read(feature(100, 'Toggle', toggle('Hat', [rid(1)], `enableIcon: 1\nicon:\n${icon}`), [show]));
+      expect(features.toggles[0].icon).toEqual({ guid: png, fileID: '2800000' });
+      expect(features.unsupported).toEqual([]);
+    }
+    const { features } = read(feature(100, 'Toggle', toggle('Hat', [rid(1)], 'enableIcon: 1\nicon:\n  id: Assets/Hat.png\n  objRef: {fileID: 0}'), [show]));
+    expect(features.toggles[0].icon).toBeUndefined();
+    expect(features.unsupported).toEqual([{ code: 'option-icon', feature: 'Toggle', owner: 'Outfit', name: 'Hat' }]);
+  });
+
   test('drops the whole toggle when one part of it is not understood', () => {
     const show = [rid(1), 'ObjectToggleAction', 'obj: {fileID: 11}'];
     for (const [code, ids, extra, option] of [

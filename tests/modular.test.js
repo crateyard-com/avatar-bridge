@@ -158,3 +158,14 @@ test('merged motions go below added controllers, and bone sizes, blockers and he
   expect(features.controllers.map(({ owner, controllers: [{ ref, layer, motion }] }) => [owner, ref.guid, layer, motion])).toEqual([['', outfit, 'FX', true], ['Hat', shared, 'FX', undefined]]);
   expect(features).toMatchObject({ scales: [{ target: 'Coat_Arm', x: 1.2, y: 1, z: 0.8 }], blockers: ['Hat'], headVisible: ['Hat'], unsupported: [] });
 });
+
+test('menu items and the submenus leading to them keep their pictures', () => {
+  const picture = digit => `{fileID: 2800000, guid: ${digit.repeat(32)}, type: 3}`;
+  const pictured = (owner, digit, options) => item(owner, options).replace('    parameter:', `    icon: ${picture(digit)}\n    parameter:`);
+  const { features } = read(object(1, 'Avatar', 0, [2]) + object(2, 'Clothes', 1, [3, 4]) + object(3, 'Coat item', 2) + object(4, 'Dress item', 2)
+    + installer(2) + pictured(2, '1', { type: 103 }) + pictured(3, '2', { name: 'Coat' }) + item(4, { name: 'Dress' }));
+  const ref = digit => ({ guid: digit.repeat(32), fileID: '2800000' });
+  expect(features.menu[0]).toMatchObject({ folders: ['Clothes'], folderIcons: [ref('1')], icon: ref('2') });
+  expect(features.menu[1].folderIcons).toEqual([ref('1')]);
+  expect(features.menu[1].icon).toBeUndefined();
+});
